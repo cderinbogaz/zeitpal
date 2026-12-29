@@ -2,6 +2,13 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { z } from 'zod';
 
 import { defaults, digestSchema } from './digest-model';
+import {
+  type FileTime,
+  type ProjectSettings,
+  groupProjects,
+  rulesSchema,
+  validFile,
+} from './projects';
 
 export class Problem extends Error {
   constructor(
@@ -40,6 +47,20 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
     q(sql, ...params).first();
   const rows = async <T>(sql: string, ...params: unknown[]): Promise<T[]> =>
     (await q(sql, ...params).all()).results;
+  async function projectSettings(org: string): Promise<ProjectSettings> {
+    const settings = await one<{
+      enabled: number;
+      rules: string;
+      revision: string;
+    }>('SELECT enabled,rules,revision FROM activity_projects WHERE org=?', org);
+    return settings
+      ? {
+          enabled: !!settings.enabled,
+          rules: rulesSchema.parse(JSON.parse(settings.rules)),
+          revision: settings.revision,
+        }
+      : { enabled: false, rules: [], revision: '' };
+  }
   const credentials = async () => {
     const access = token(),
       refresh = token();
@@ -107,8 +128,12 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
       check(updated.meta.changes, 401, 'Reconnect device');
       return c.data;
     }
-    const device = await one<{ id: string; member: string }>(
-      `SELECT d.id,d.member FROM activity_devices d ${eligibility} WHERE d.access=? AND d.valid>?`,
+    const device = await one<{
+      id: string;
+      member: string;
+      files: number | null;
+    }>(
+      `SELECT d.id,d.member,f.enabled files FROM activity_devices d ${eligibility} LEFT JOIN activity_projects f ON f.org=m.organization_id WHERE d.access=? AND d.valid>?`,
       key,
       now,
     );
@@ -144,10 +169,13 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         id,
       );
       check(result, 409, 'Close the open session in ZeitPal');
-      return result;
+      return { ...result, files: !!device.files };
     }
     check(action === 'events', 404);
-    return ingest(id, input);
+    return {
+      ...(await ingest(id, input, !!device.files)),
+      files: !!device.files,
+    };
   }
   async function revoke(id: string, member: string) {
     await db.batch([
@@ -165,6 +193,7 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         action: z.string(),
         known: z.string().max(200).optional(),
         digest: digestSchema.optional(),
+        rules: rulesSchema.optional(),
         org: z.string().optional(),
         member: z.string().optional(),
         device: z.string().optional(),
@@ -260,6 +289,21 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
       await audit('edit_email', me.org).run();
       return { ok: true };
     }
+    if (action === 'saveProjects') {
+      check(admin && me.enabled, 403);
+      check(enabled !== undefined && body.rules);
+      await db.batch([
+        q(
+          'INSERT INTO activity_projects(org,enabled,rules,revision) VALUES(?,?,?,?) ON CONFLICT(org) DO UPDATE SET enabled=excluded.enabled,rules=excluded.rules,revision=excluded.revision',
+          me.org,
+          +enabled,
+          JSON.stringify(body.rules),
+          uuid(),
+        ),
+        audit(enabled ? 'projects_enabled' : 'projects_disabled', me.org),
+      ]);
+      return { ok: true };
+    }
     if (action === 'settings') {
       check(admin, 403);
       check(
@@ -316,6 +360,11 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
             me.org,
           ),
           q('DELETE FROM activity_notices WHERE org=?', me.org),
+          q(
+            'UPDATE activity_projects SET enabled=0,revision=? WHERE org=?',
+            uuid(),
+            me.org,
+          ),
         );
       if (!enabled)
         for (const sql of [
@@ -354,7 +403,9 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
       );
       if (!session) return { session: null };
       const { id, ...timing } = session;
+      const projects = admin ? await projectSettings(me.org) : undefined;
       const revision = [
+        projects?.revision,
         me.role,
         id,
         session.seq,
@@ -378,19 +429,30 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
           },
         };
       }
-      const parts = await rows<{ key: string; ms: number }>(
+      const parts = await rows<{
+        key: string;
+        file: string | null;
+        ms: number;
+      }>(
         `SELECT COALESCE('app:' || json_extract(j.value,'$.app'),json_extract(j.value,'$.kind')) AS key,
-        SUM(json_extract(j.value,'$.ms')) AS ms FROM work_events e,json_each(e.payload,'$.parts') j
-        WHERE e.session=? AND e.seq<=? GROUP BY 1`,
+        json_extract(j.value,'$.file') file, SUM(json_extract(j.value,'$.ms')) AS ms FROM work_events e,json_each(e.payload,'$.parts') j
+        WHERE e.session=? AND e.seq<=? GROUP BY 1,2`,
         id,
         session.seq,
       );
+      const bucket: Record<string, number> = {};
+      const files: FileTime[] = [];
+      for (const { key, ms, file } of parts) {
+        bucket[key] = (bucket[key] || 0) + ms;
+        if (file) files.push({ app: key.slice(4), member: me.id, file, ms });
+      }
       return {
         session: {
           ...timing,
           revision,
           timezone: me.timezone,
-          bucket: Object.fromEntries(parts.map(({ key, ms }) => [key, ms])),
+          bucket,
+          projects: groupProjects(files, projects?.rules ?? []),
         },
       };
     }
@@ -417,6 +479,7 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         me.id,
       );
       return {
+        projects: admin ? await projectSettings(me.org) : undefined,
         people,
         pending,
         devices,
@@ -512,7 +575,7 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
     } else throw new Problem(400, 'Unknown action');
     return { ok: true };
   }
-  async function ingest(device: string, input: unknown) {
+  async function ingest(device: string, input: unknown, files: boolean) {
     const event = z
       .object({
         id: z.string().uuid(),
@@ -528,6 +591,7 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
                   .string()
                   .regex(/^[\p{L}\p{N}_.()+ -]{1,90}$/u)
                   .optional(),
+                file: z.string().min(1).max(320).optional(),
                 ms: z.number().int().positive().max(86400000),
               })
               .strict(),
@@ -537,6 +601,13 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
       .strict()
       .parse(input);
     const { id, seq, start, state, parts } = event;
+    const original = JSON.stringify(event);
+    for (const part of parts) {
+      if (part.file !== undefined) {
+        check(part.kind === 'app' && validFile(part.app, part.file));
+        if (!files) delete part.file;
+      }
+    }
     const payload = JSON.stringify(event);
     const s = await one<{ seq: number; confirmed: number; state: string }>(
       'SELECT seq,confirmed,state FROM work_sessions WHERE id=? AND device=?',
@@ -545,13 +616,17 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
     );
     check(s, 403);
     if (seq <= s.seq) {
+      const stored = await one<{ payload: string }>(
+        'SELECT payload FROM work_events WHERE session=? AND seq=?',
+        id,
+        seq,
+      );
+      // The first delivery may have arrived while filenames were disabled.
+      for (const part of parts) delete part.file;
       check(
-        await one(
-          'SELECT 1 FROM work_events WHERE session=? AND seq=? AND payload=?',
-          id,
-          seq,
-          payload,
-        ),
+        stored &&
+          (stored.payload === original ||
+            stored.payload === JSON.stringify(event)),
         409,
         'Conflicting replay',
       );
@@ -634,6 +709,7 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
       end,
       start,
     );
+    const files = new Map<string, FileTime>();
     const totals: Record<string, Record<string, number>> = Object.create(null);
     for (const row of data) {
       let t = row.started;
@@ -642,10 +718,27 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         const ms = Math.min(end, t + part.ms) - Math.max(start, t);
         const key = part.app ? 'app:' + part.app : part.kind;
         if (ms > 0) bucket[key] = (bucket[key] || 0) + ms;
+        if (ms > 0 && part.file && part.app) {
+          const id = JSON.stringify([row.member, part.app, part.file]);
+          const file = files.get(id) ?? {
+            member: row.member,
+            app: part.app,
+            file: part.file,
+            ms: 0,
+          };
+          file.ms += ms;
+          files.set(id, file);
+        }
         t += part.ms;
       }
     }
-    return { totals };
+    return {
+      totals,
+      projects: groupProjects(
+        files.values(),
+        (await projectSettings(org)).rules,
+      ),
+    };
   }
   return { desktop, web, report };
 }

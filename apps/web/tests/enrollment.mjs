@@ -73,6 +73,20 @@ try {
   const wrong = await account('unassigned', 'unassigned@example.invalid');
   await wrong.goto(url);
   await wrong.getByText('No tracking assignment found').waitFor();
+  const panel = admin.getByRole('region', { name: 'Project tracking' });
+  const code = 'ZP' + Date.now();
+  const project = 'Courtyard ' + code;
+  const file = code + ' Roof.dwg';
+  await panel
+    .getByRole('button', {
+      name: /Set up project tracking|Manage project tracking/,
+    })
+    .click();
+  await panel.getByLabel('Track design filenames', { exact: false }).check();
+  await panel.getByLabel('Filename contains').first().fill(code);
+  await panel.getByLabel('Project name').first().fill(project);
+  await panel.getByText('Save project settings').click();
+  await panel.getByText('Project settings saved.').waitFor();
   const employee = await account('newhire', email);
   await employee.goto(url);
   await employee.waitForLoadState('networkidle');
@@ -103,7 +117,11 @@ try {
     id,
     start: started,
     seq: 1,
-    parts: [{ kind: 'app', app: privateApp, ms: 2000 }],
+    parts: [
+      { kind: 'app', app: privateApp, ms: 500 },
+      { kind: 'app', app: 'AutoCAD', file, ms: 1000 },
+      { kind: 'app', app: 'Blender', file: code + ' Render.blend', ms: 500 },
+    ],
     state: 'stopped',
   });
   for (const url of ['/home', '/home/activity']) {
@@ -116,6 +134,11 @@ try {
     await employee.getByText('00:00:02', { exact: true }).waitFor();
     assert(!(await employee.locator('body').innerText()).includes(privateApp));
     assert.equal(await employee.getByLabel('Report day').count(), 0);
+    assert.equal(
+      await employee.getByText('Project time', { exact: true }).count(),
+      0,
+    );
+    assert(!(await employee.locator('body').innerText()).includes(code));
   }
   const results = await employee.evaluate(async () => {
     const call = async (action, params = {}) => {
@@ -138,13 +161,16 @@ try {
       call('latest'),
       call('report', { date, member: me.id }),
       call('team', { date }),
+      call('info'),
+      call('saveProjects', { enabled: true, rules: [] }),
     ]);
   });
   assert.deepEqual(
     results.map((r) => r.status),
-    [200, 403, 403],
+    [200, 403, 403, 200, 403],
   );
   assert(!JSON.stringify(results).includes(privateApp));
+  assert(!JSON.stringify(results).includes(code));
   assert.equal(results[0].data.session.tracked, 2000);
   assert(!('bucket' in results[0].data.session));
   const row = admin.getByRole('listitem').filter({ hasText: email });
@@ -156,6 +182,23 @@ try {
   await details.locator('summary').click({ timeout: 20000 });
   await details.getByText(privateApp, { exact: true }).waitFor();
   console.log('PASS only the admin can read app names and per-app time');
+  await panel
+    .getByLabel('Filter projects by architect')
+    .selectOption({ label: 'New member' });
+  const group = panel.locator('details').filter({ hasText: project });
+  await group.locator('summary').click();
+  await group.getByText(file, { exact: true }).waitFor();
+  await group.getByText(code + ' Render.blend', { exact: true }).waitFor();
+  assert((await group.locator('summary').innerText()).includes('00:00:01'));
+  assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await panel.screenshot({ path: '/tmp/zp-ep-project4.png' });
+  await panel.getByRole('button', { name: 'Manage project tracking' }).click();
+  await panel.getByLabel('Track design filenames', { exact: false }).uncheck();
+  await panel.getByText('Save project settings').click();
+  await panel.getByText('Design filenames · Off').waitFor();
+  console.log(
+    'PASS admin-only project controls, live files across apps, employee filter and mobile layout',
+  );
   admin.on('dialog', (dialog) => dialog.accept());
   await row.getByText('Remove tracking').click();
   await row.getByText('Unassigned').waitFor();

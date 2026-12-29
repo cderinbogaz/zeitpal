@@ -232,6 +232,87 @@ async function tests() {
     unchanged: true,
   });
   await assert.rejects(web('report', { member: 'b' }));
+  const projectId = crypto.randomUUID();
+  const session = await call('sessions', { id: projectId }, access, t);
+  assert.equal(session.files, false);
+  const interval = {
+    kind: 'app',
+    ms: 1000,
+    app: 'AutoCAD',
+    file: 'ZP42 Roof.dwg',
+  };
+  const upload = {
+    id: projectId,
+    seq: 1,
+    start: t,
+    state: 'running',
+    parts: [interval],
+  };
+  await call('events', upload, access, t + 1000);
+  assert(!JSON.stringify(await latest()).includes('ZP42'));
+  const rules = [
+    { match: 'ZP', name: 'Other' },
+    { match: 'zp42', name: 'Courtyard' },
+  ];
+  await assert.rejects(web('saveProjects', { org: 'b', enabled: true, rules }));
+  await assert.rejects(
+    web('saveProjects', {
+      enabled: true,
+      rules: [...rules, { match: 'ZP42', name: 'Duplicate' }],
+    }),
+  );
+  await web('saveProjects', { enabled: true, rules });
+  await call('events', upload, access, t + 1000);
+  const second = {
+    ...upload,
+    seq: 2,
+    start: t + 1000,
+    parts: [
+      interval,
+      { ...interval, app: 'Blender', file: 'ZP42 Render.blend' },
+      { ...interval, file: 'Unsorted.dwg' },
+    ],
+    state: 'stopped',
+  };
+  for (const part of [
+    { ...interval, file: '/client/Plan.dwg' },
+    { ...interval, file: 'C:\\Plan.dwg' },
+    { ...interval, app: 'Chrome' },
+    { ...interval, file: 'plan.exe' },
+  ]) {
+    await assert.rejects(
+      call('events', { ...second, parts: [part] }, access, t + 4000),
+    );
+  }
+  const accepted = await call('events', second, access, t + 4000);
+  assert.equal(accepted.files, true);
+  const breakdown = (await web('team', { date: '2026-01-01' })) as {
+    projects: { name: string | null; ms: number; files: unknown[] }[];
+  };
+  assert.deepEqual(
+    breakdown.projects.map((p) => [p.name, p.ms, p.files.length]),
+    [
+      ['Courtyard', 2000, 2],
+      [null, 1000, 1],
+    ],
+  );
+  const last = await latest();
+  assert.equal(last.bucket['app:AutoCAD'], 3000);
+  assert.equal(last.bucket['app:Blender'], 1000);
+  assert(JSON.stringify(last).includes('Courtyard'));
+  await web('saveProjects', {
+    enabled: false,
+    rules: [{ match: '42', name: 'Renamed' }],
+  });
+  await call('events', second, access, t + 4000);
+  assert(
+    JSON.stringify(await web('latest', { known: last.revision })).includes(
+      'Renamed',
+    ),
+  );
+  console.log(
+    'Project opt-in, path rejection, app allowlist, replay, grouping and rule changes passed',
+  );
   // A single batch spanning local midnight and the spring-forward day.
   await web('settings', { enabled: true, timezone: 'Europe/Berlin' });
   const spring = Date.parse('2026-03-28T22:30:00Z');
@@ -265,6 +346,8 @@ async function tests() {
   await assert.rejects(web('team', { org: 'b', date: '2026-01-01' }));
   sql.exec("UPDATE organization_members SET role='employee' WHERE id='a'");
   await assert.rejects(web('team', { date: '2026-01-01' }));
+  await assert.rejects(web('saveProjects', { enabled: true, rules }));
+  assert(!JSON.stringify(await web('info')).includes('Renamed'));
   await assert.rejects(web('settings', { enabled: false, timezone: 'UTC' }));
   sql.exec("UPDATE organization_members SET role='admin' WHERE id='a'");
   await web('allow', { enabled: false });

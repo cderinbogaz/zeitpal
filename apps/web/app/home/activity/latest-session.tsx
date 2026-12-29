@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 
+import type { Project } from '~/lib/services/projects';
 import { apiFetch } from '~/lib/utils/csrf';
 
 export type Bucket = Record<string, number>;
@@ -12,6 +13,7 @@ type Session = {
   state: 'running' | 'paused' | 'stopped';
   timezone: string;
   bucket?: Bucket;
+  projects?: Project[];
   tracked?: number;
 };
 export const pollMs = 10000;
@@ -190,7 +192,15 @@ export function LatestSession({
       </div>
       {confirmed > started ? (
         bucket ? (
-          <AppTimes bucket={bucket} />
+          <>
+            <AppTimes bucket={bucket} />
+            {!!data.projects?.length && (
+              <>
+                <h3 className="font-semibold">Project time in this session</h3>
+                <ProjectTimes projects={data.projects} />
+              </>
+            )}
+          </>
         ) : (
           <p className="text-muted-foreground">
             Only organization admins can see the apps used and time per app.
@@ -206,8 +216,71 @@ export function LatestSession({
       <p className="text-muted-foreground text-xs leading-relaxed">
         {pending
           ? 'Check that the desktop app is open and online. Showing the last confirmed activity.'
-          : 'This page checks every 10 seconds. Desktop 0.3 syncs about every 10 seconds, earlier versions about every minute. Pause and Stop queue an immediate sync.'}
+          : 'This page checks every 10 seconds. Desktop 0.3 and later sync about every 10 seconds, earlier versions about every minute. Pause and Stop queue an immediate sync.'}
       </p>
     </section>
+  );
+}
+
+export function ProjectTimes({
+  projects,
+  people,
+  assign,
+}: {
+  projects: Project[];
+  people?: { name: string; id: string }[];
+  assign?: (file: string) => void;
+}) {
+  const total = projects.reduce((s, p) => s + p.ms, 0);
+  return (
+    <div className="space-y-3">
+      {projects.map((p) => (
+        <details className="border-t pt-3" key={JSON.stringify(p.name)}>
+          <summary className="cursor-pointer break-words">
+            <span className="font-semibold">
+              {p.name ?? 'Unassigned files'}
+            </span>{' '}
+            ·{' '}
+            <span className="tabular-nums">
+              {duration(p.ms)} · {((100 * p.ms) / total).toFixed(1)}%
+            </span>
+            <div className="bg-muted mt-2 h-1.5 overflow-hidden rounded">
+              <div
+                className={
+                  p.name ? 'h-full bg-teal-600' : 'h-full bg-slate-400'
+                }
+                style={{ width: (100 * p.ms) / total + '%' }}
+              />
+            </div>
+          </summary>
+          {p.files.map((f) => (
+            <div
+              key={JSON.stringify([f.member, f.app, f.file])}
+              className="mt-3 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <p className="font-medium break-all">{f.file}</p>
+                <p className="text-muted-foreground break-words">
+                  {f.app}
+                  {people
+                    ? ' · ' +
+                      (people.find((m) => m.id === f.member)?.name ??
+                        'Team member')
+                    : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-mono">{duration(f.ms)}</span>
+                {!p.name && assign && f.file.length <= 80 && (
+                  <button onClick={() => assign(f.file)} className="underline">
+                    Assign project
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </details>
+      ))}
+    </div>
   );
 }

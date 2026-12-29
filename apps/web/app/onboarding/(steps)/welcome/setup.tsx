@@ -294,7 +294,8 @@ export function Setup({ name, email }: { name: string; email: string }) {
                   <p className="text-muted-foreground">
                     Only your account is enabled to start. Choose employees and
                     edit emails after setup. Employees can pause or stop at any
-                    time. No screenshots or URLs.
+                    time. You can enable design filename tracking later in App
+                    activity. No screenshots or URLs.
                   </p>
                 </fieldset>
               )}

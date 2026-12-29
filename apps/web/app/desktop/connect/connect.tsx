@@ -72,8 +72,9 @@ export function Connect({
           <>
             <p>
               Signing in starts tracking on this computer. Your workspace admins
-              can see app names, time and idle periods. Pause or stop in the
-              desktop app.
+              can see app names, time and idle periods. If project tracking is
+              enabled, they can also see active design filenames. Pause or stop
+              in the desktop app.
             </p>
             {options.map((item) => (
               <Button

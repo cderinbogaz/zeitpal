@@ -90,11 +90,15 @@ export function message(
   day: string,
   zone: string,
   team: boolean,
-  people: { name: string; bucket?: Totals }[],
+  people: {
+    name: string;
+    bucket?: Totals;
+    projects?: { name: string | null; ms: number }[];
+  }[],
 ) {
   const title =
     (team ? 'Team' : 'Personal') + ' · ' + config.subject + ' · ' + day;
-  const blocks = people.map(({ name, bucket }) => {
+  const blocks = people.map(({ name, bucket, projects }) => {
     if (!bucket)
       return (
         name +
@@ -118,6 +122,15 @@ export function message(
         ' tracked',
       note,
       ...lines,
+      ...(projects?.length
+        ? [
+            'Design files by project (included in app time)',
+            ...projects
+              .slice(0, 10)
+              .map((p) => (p.name ?? 'Unassigned files') + ' · ' + time(p.ms)),
+            'Full report: https://zeitpal.com/home/activity',
+          ]
+        : []),
       'Idle ' +
         time(bucket.idle) +
         ' · Paused ' +

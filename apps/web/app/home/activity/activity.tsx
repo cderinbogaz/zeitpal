@@ -11,6 +11,7 @@ import { PageBody, PageHeader } from '@kit/ui/page';
 
 import { DesktopDownloads } from '~/components/desktop-downloads';
 import { type Digest, summary } from '~/lib/services/digest-model';
+import type { Project, ProjectSettings } from '~/lib/services/projects';
 import { apiFetch } from '~/lib/utils/csrf';
 
 import { EmailSettings, usePreferences } from './email-settings';
@@ -22,6 +23,7 @@ import {
   duration,
   pollMs,
 } from './latest-session';
+import { ProjectPanel } from './project-panel';
 
 type Org = {
   id: string;
@@ -113,6 +115,7 @@ function Workspace({ me }: { me: Org }) {
     staleTime: 0,
     queryFn: () =>
       query<{
+        projects?: ProjectSettings;
         people: (Person & { revision: string | null })[];
         pending: Pending[];
         devices: Device[];
@@ -125,7 +128,15 @@ function Workspace({ me }: { me: Org }) {
   // Reload the daily breakdown only when a member's session changes.
   const revisions = info.data?.people.map((p) => [p.id, p.revision]);
   const report = useQuery({
-    queryKey: ['activity', org, date, me.id, me.role, revisions],
+    queryKey: [
+      'activity',
+      org,
+      date,
+      me.id,
+      me.role,
+      revisions,
+      info.data?.projects?.revision,
+    ],
     placeholderData: (previous, query) =>
       query?.queryKey[1] === org &&
       query.queryKey[2] === date &&
@@ -136,7 +147,7 @@ function Workspace({ me }: { me: Org }) {
     gcTime: 30000,
     enabled: !!(date && me.enabled && admin),
     queryFn: () =>
-      query<{ totals: Record<string, Bucket> }>('team', {
+      query<{ totals: Record<string, Bucket>; projects: Project[] }>('team', {
         org,
         date,
         member: me.id,
@@ -201,6 +212,18 @@ function Workspace({ me }: { me: Org }) {
                   />
                 ))}
         </section>
+      )}
+      {admin && !!me.enabled && info.data?.projects && (
+        <ProjectPanel
+          settings={info.data.projects}
+          projects={report.data?.projects}
+          people={people}
+          busy={update.isPending}
+          error={update.error?.message}
+          save={(rules, enabled) =>
+            update.mutateAsync({ action: 'saveProjects', rules, enabled })
+          }
+        />
       )}
       {admin &&
         !welcome &&
@@ -277,7 +300,8 @@ function Workspace({ me }: { me: Org }) {
             <strong>Sign in &amp; start tracking</strong>. Use your assigned
             work email for {me.name}. Recording starts when you connect. You can
             pause or stop anytime. Only admins see app names, time per app and
-            idle time.
+            idle time. If project tracking is enabled, admins can also see
+            active design filenames.
           </p>
         ) : (
           <p>

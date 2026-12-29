@@ -78,11 +78,21 @@ export async function deliver(
         ),
     );
     if (!pending.length) return;
-    const { totals } = await service(db, now).report(org, null, day);
+    const { totals, projects } = await service(db, now).report(org, null, day);
     const entries = people.map((p) => ({
       id: p.id,
       name: p.name,
       bucket: totals[p.id],
+      projects: projects
+        .map((project) => ({
+          name: project.name,
+          ms: project.files.reduce(
+            (sum, f) => sum + (f.member === p.id ? f.ms : 0),
+            0,
+          ),
+        }))
+        .filter((project) => project.ms > 0)
+        .sort((a, b) => b.ms - a.ms),
     }));
     for (const { id, team } of pending) {
       const audience = team ? 'team' : 'personal';

@@ -861,7 +861,7 @@
     "badge": "Desktop-Pilot",
     "heading": "Der Arbeitstag im Überblick",
     "body": "Laden Sie Ihr Team per E-Mail ein. Die Erfassung beginnt mit der Anmeldung in der Desktop-App und lässt sich pausieren oder stoppen. Der Tagesbericht zeigt die Zeit pro App und die inaktive Zeit.",
-    "privacy": "Keine Screenshots, Fenstertitel oder Browserverläufe. Chrome zählt als eine App.",
+    "privacy": "Optional können Sie Dateinamen aus AutoCAD, Blender und weiteren Design-Apps nach Projekt gruppieren. Keine Screenshots oder Browserverläufe.",
     "cta": "App-Aktivität ansehen",
     "example": "Beispieltag",
     "time": "Zeit in Apps",

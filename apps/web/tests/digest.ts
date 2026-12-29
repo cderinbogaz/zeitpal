@@ -64,6 +64,7 @@ async function test() {
           {
             kind: 'app',
             app: id === 'member' ? 'Revit' : id + ' app',
+            file: id === 'member' ? 'ZP42 Roof.rvt' : undefined,
             ms: 2 * hour,
           },
         ],
@@ -90,6 +91,12 @@ async function test() {
   await assert.rejects(web('admin', 'saveEmail'));
   await assert.rejects(web('outside', 'emailPreferences'));
   await web('owner', 'saveEmail');
+  await service(db, now).web('owner', {
+    org: 'org',
+    action: 'saveProjects',
+    enabled: true,
+    rules: [{ match: 'ZP42', name: 'Courtyard' }],
+  });
   const employee = service(db, now);
   const view = (action: string, opts = {}) =>
     employee.web('member', {
@@ -111,7 +118,9 @@ async function test() {
     await view('info'),
   ]) {
     assert(
-      !/Revit|SketchUp|owner app|admin app/.test(JSON.stringify(response)),
+      !/ZP42|Courtyard|Revit|SketchUp|owner app|admin app/.test(
+        JSON.stringify(response),
+      ),
     );
   }
   const ownerView = await service(db, now).web('owner', {
@@ -135,6 +144,8 @@ async function test() {
   assert(
     team.text.includes('Review: below') &&
       team.text.includes('Revit') &&
+      team.text.includes('Courtyard') &&
+      !team.text.includes('Roof.rvt') &&
       !team.text.includes('removed') &&
       !team.text.includes('outside'),
   );
@@ -147,7 +158,9 @@ async function test() {
     !member.text.includes('admin app') &&
       !member.text.includes('Review: below') &&
       member.text.includes('02:00:00 tracked') &&
-      !/Revit|SketchUp|Focus|review:|%/i.test(member.text + member.html),
+      !/ZP42|Courtyard|Revit|SketchUp|Focus|review:|%/i.test(
+        member.text + member.html,
+      ),
   );
   assert(!summary({ 'app:Chrome': 100 }, config).review);
   await web('member', 'personalEmail');

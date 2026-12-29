@@ -53,7 +53,8 @@ export function Guide({ name, welcome }: { name: string; welcome: boolean }) {
       </ol>
       <p className="border-t pt-3">
         Employees can pause or stop recording. Admins see app names, durations
-        and idle time. No screenshots, keystrokes or website addresses.
+        and idle time. Optional project tracking uses design filenames. No
+        screenshots, keystrokes or website addresses.
       </p>
     </section>
   );
