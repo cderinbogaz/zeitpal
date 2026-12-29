@@ -3,7 +3,7 @@ import eslintConfigBase from '@kit/eslint-config/base.js';
 
 export default [
   {
-    ignores: ['.open-next/**'],
+    ignores: ['.open-next/**', '.wrangler/**'],
   },
   ...eslintConfigBase,
   ...eslintConfigApps,

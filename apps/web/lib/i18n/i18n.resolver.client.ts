@@ -4,11 +4,12 @@ export async function i18nResolver(
   language: string,
   namespace: string,
 ): Promise<I18nResources> {
-  const baseUrl =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : process.env.NEXT_PUBLIC_SITE_URL ??
-        `http://localhost:${process.env.PORT ?? '3000'}`;
+  // Render preview and production from the same bundled translations.
+  if (typeof window === 'undefined') {
+    const { i18nResolver: bundled } = await import('./i18n.resolver');
+    return bundled(language, namespace);
+  }
+  const baseUrl = window.location.origin;
   const url = new URL(`/locales/${language}/${namespace}.json`, baseUrl);
   const response = await fetch(url.toString());
 

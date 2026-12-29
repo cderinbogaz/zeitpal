@@ -856,12 +856,22 @@
   },
   "footerDescription": "ZeitPal ist die einfache Lösung für Urlaubsverwaltung und Abwesenheitsverfolgung. Made in Germany, GDPR-konform.",
   "getStarted": "Jetzt starten",
+  "desktop": {
+    "badge": "Desktop-Pilot",
+    "heading": "Der Arbeitstag im Überblick",
+    "body": "Zum Arbeitsbeginn starten, bei Pausen anhalten. Am Abend sehen Sie die Zeit pro App und die inaktive Zeit getrennt. Das Team steuert den Timer selbst.",
+    "privacy": "Keine Screenshots, Fenstertitel oder Browserverläufe. Chrome zählt als eine App.",
+    "cta": "App-Aktivität ansehen",
+    "example": "Beispieltag",
+    "time": "Zeit in Apps",
+    "idle": "Inaktiv"
+  },
   "hero": {
     "cta": "Kostenlos starten",
     "ctaSecondary": "Demo ansehen",
     "pill": "Kostenlos starten",
-    "subtitle": "ZeitPal macht Urlaubsplanung, Krankmeldungen und Abwesenheitsverwaltung mühelos. Kostenlos für kleine Teams.",
-    "title": "Urlaubsverwaltung, die einfach funktioniert"
+    "subtitle": "Abwesenheiten planen, Urlaub genehmigen und auf Wunsch die Zeit pro Desktop-App erfassen.",
+    "title": "Urlaub und Arbeitszeit im Blick"
   },
   "imprint": "Impressum",
   "legal": "Rechtliches",
@@ -1024,8 +1034,8 @@
     }
   },
   "site": {
-    "description": "ZeitPal macht Urlaubsplanung, Krankmeldungen und Abwesenheitsverwaltung mühelos. GDPR-konform, Made in Germany. Kostenlos für kleine Teams.",
-    "title": "ZeitPal - Urlaubsverwaltung, die einfach funktioniert"
+    "description": "Abwesenheiten planen, Urlaub genehmigen und auf Wunsch die Zeit pro Desktop-App erfassen.",
+    "title": "ZeitPal | Urlaub und Arbeitszeit im Blick"
   },
   "solutions": "Lösungen",
   "stats": {

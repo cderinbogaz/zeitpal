@@ -31,6 +31,7 @@ const routes = [
         Icon: <Home className={iconClasses} />,
         end: true,
       },
+      { label: 'common:routes.activity', path: '/home/activity', Icon: <BarChart3 className={iconClasses} /> },
       {
         label: 'common:routes.leave',
         path: pathsConfig.app.leave,

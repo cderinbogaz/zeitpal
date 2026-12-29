@@ -50,3 +50,4 @@ yarn-error.log*
 # contentlayer
 .contentlayer/
 .open-next
+/apps/web/.wrangler/

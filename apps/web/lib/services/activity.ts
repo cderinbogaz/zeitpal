@@ -1,0 +1,476 @@
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { z } from 'zod';
+
+export class Problem extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+function check(
+  value: unknown,
+  status = 400,
+  message = 'Invalid request',
+): asserts value {
+  if (!value) throw new Problem(status, message);
+}
+const uuid = () => crypto.randomUUID();
+const token = () => uuid() + uuid();
+async function hash(input: string) {
+  const bytes = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(input),
+  );
+  return Array.from(new Uint8Array(bytes), (n) =>
+    n.toString(16).padStart(2, '0'),
+  ).join('');
+}
+const minute = 60000;
+const eligibility = `JOIN organization_members m ON m.id=d.member AND m.status='active'
+JOIN activity_settings s ON s.org=m.organization_id AND s.enabled=1
+JOIN activity_members p ON p.member=m.id`;
+export function service(db: CloudflareEnv['DB'], now = Date.now()) {
+  const q = (sql: string, ...params: unknown[]) =>
+    db.prepare(sql).bind(...params);
+  const one = <T>(sql: string, ...params: unknown[]): Promise<T|null> =>
+    q(sql, ...params).first();
+  const rows = async <T>(sql: string, ...params: unknown[]):Promise<T[]> =>
+    (await q(sql, ...params).all()).results;
+  const credentials = async () => {
+    const access = token(),
+      refresh = token();
+    return {
+      data: { access, refresh },
+      values: [
+        await hash(access),
+        await hash(refresh),
+        now + 15 * minute,
+        now + 30 * 1440 * minute,
+        now,
+      ],
+    };
+  };
+  async function desktop(
+    action: string,
+    input: unknown,
+    bearer: string,
+    ip: string,
+  ) {
+    if (action === 'pair') {
+      const { platform } = z
+        .object({ platform: z.enum(['macos', 'windows']) })
+        .parse(input);
+      const code = uuid().slice(0, 8).toUpperCase(),
+        secret = token(),
+        source = await hash(ip);
+      const res = await q(
+        `INSERT INTO device_pairings(secret,code,platform,expires,source)
+ SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM device_pairings WHERE source=? AND expires>?)<10`,
+        await hash(secret),
+        await hash(code),
+        platform,
+        now + 5 * minute,
+        source,
+        source,
+        now,
+      ).run();
+      check(res.meta.changes, 429, 'Try again in five minutes');
+      return { code, secret };
+    }
+    check(bearer.length === 72, 401, 'Device authorization required');
+    const key = await hash(bearer);
+    if (action === 'token') {
+      const grant = await one<{ member: string | null; platform: string }>(
+        `UPDATE device_pairings SET polled=? WHERE secret=? AND expires>? AND polled<=? RETURNING member,platform`,
+        now,
+        key,
+        now,
+        now - 3000,
+      );
+      check(grant, 401, 'Code expired');
+      if (!grant.member) return { pending: true };
+      const c = await credentials();
+      const result = await db.batch([
+        q(
+          `INSERT INTO activity_devices SELECT ?,d.member,d.platform,?,?,?,?,? FROM device_pairings d ${eligibility} WHERE d.secret=?`,
+          uuid(),
+          ...c.values,
+          key,
+        ),
+        q('DELETE FROM device_pairings WHERE secret=?', key),
+      ]);
+      check(result[0]?.meta.changes, 403, 'Pairing unavailable');
+      return c.data;
+    }
+    if (action === 'refresh') {
+      const c = await credentials();
+      const updated = await q(
+        `UPDATE activity_devices SET access=?,refresh=?,valid=?,expires=?,seen=? WHERE refresh=? AND expires>? AND member IN (SELECT d.member FROM activity_devices d ${eligibility} WHERE d.refresh=?)`,
+        ...c.values,
+        key,
+        now,
+        key,
+      ).run();
+      check(updated.meta.changes, 401, 'Reconnect device');
+      return c.data;
+    }
+    const device = await one<{ id: string; member: string }>(
+      `SELECT d.id,d.member FROM activity_devices d ${eligibility} WHERE d.access=? AND d.valid>?`,
+      key,
+      now,
+    );
+    check(device, 401, 'Refresh device');
+    const { id, member } = device;
+    if (action === 'revoke') {
+      await revoke(id, member);
+      return { ok: true };
+    }
+    if (action === 'current')
+      return (
+        (await one(
+          "SELECT id,state,seq,confirmed FROM work_sessions WHERE device=? AND state!='stopped'",
+          id,
+        )) ?? {}
+      );
+    if (action === 'sessions') {
+      const session = z.object({ id: z.string().uuid() }).parse(input);
+      await q(
+        `INSERT OR IGNORE INTO work_sessions(id,member,device,started,confirmed,state)
+ SELECT ?,?,?,?,?,'running' WHERE NOT EXISTS(SELECT 1 FROM work_sessions WHERE member=? AND confirmed>?)`,
+        session.id,
+        member,
+        id,
+        now,
+        now,
+        member,
+        now,
+      ).run();
+      const result = await one(
+        `SELECT id,started,state,seq FROM work_sessions WHERE id=? AND device=? AND state!='stopped'`,
+        session.id,
+        id,
+      );
+      check(result, 409, 'Close the open session in ZeitPal');
+      return result;
+    }
+    check(action === 'events', 404);
+    return ingest(id, input);
+  }
+  async function revoke(id: string, member: string) {
+    await db.batch([
+      q(
+        "UPDATE work_sessions SET state='stopped',reason='revoked' WHERE device=? AND member=? AND state!='stopped'",
+        id,
+        member,
+      ),
+      q('DELETE FROM activity_devices WHERE id=? AND member=?', id, member),
+    ]);
+  }
+  async function web(user: string, input: unknown) {
+    const body = z
+      .object({
+        action: z.string(),
+        org: z.string().optional(),
+        member: z.string().optional(),
+        device: z.string().optional(),
+        code: z.string().optional(),
+        timezone: z.string().optional(),
+        enabled: z.boolean().optional(),
+        date: z.string().optional(),
+      })
+      .parse(input);
+    const { action, org, member, device, enabled, timezone, date } = body;
+    const orgs = await rows<{
+      org: string;
+      name: string;
+      role: string;
+      id: string;
+      enabled: number;
+      allowed: number;
+      timezone: string;
+    }>(
+      `SELECT m.organization_id org,o.name,m.role,m.id,s.enabled,s.timezone,p.member IS NOT NULL allowed FROM organization_members m JOIN organizations o ON o.id=m.organization_id LEFT JOIN activity_settings s ON s.org=o.id LEFT JOIN activity_members p ON p.member=m.id WHERE m.user_id=? AND m.status='active'`,
+      user,
+    );
+    if (action === 'organizations') return { orgs };
+    const me = orgs.find((x) => x.org === org);
+    check(me, 403, 'Membership required');
+    const admin = me.role === 'admin';
+    const audit = (verb: string, target: string) =>
+      q(
+        "INSERT INTO audit_logs(organization_id,user_id,action,entity_type,entity_id) VALUES(?,?,?,'activity',?)",
+        me.org,
+        user,
+        'activity.' + verb,
+        target,
+      );
+    if (action === 'settings') {
+      check(admin, 403);
+      check(
+        enabled !== undefined &&
+          timezone &&
+          Intl.supportedValuesOf('timeZone')
+            .concat(['UTC', 'Europe/Istanbul'])
+            .includes(timezone),
+      );
+      const ops = [
+        q(
+          'INSERT INTO activity_settings(org,enabled,timezone) VALUES(?,?,?) ON CONFLICT(org) DO UPDATE SET enabled=excluded.enabled,timezone=excluded.timezone',
+          org,
+          +enabled,
+          timezone,
+        ),
+        audit(enabled ? 'enable' : 'disable', me.org),
+      ];
+      if (!enabled)
+        for (const sql of [
+          "UPDATE work_sessions SET state='stopped',reason='disabled' WHERE state!='stopped' AND",
+          'DELETE FROM activity_devices WHERE',
+          'DELETE FROM device_pairings WHERE',
+          'DELETE FROM activity_members WHERE',
+        ])
+          ops.push(
+            q(
+              sql +
+                ' member IN (SELECT id FROM organization_members WHERE organization_id=?)',
+              org,
+            ),
+          );
+      await db.batch(ops);
+      return { ok: true };
+    }
+    if (action === 'info') {
+      const people = await rows(
+        `SELECT m.id,COALESCE(u.name,u.email) name,p.member IS NOT NULL allowed FROM organization_members m JOIN users u ON u.id=m.user_id LEFT JOIN activity_members p ON p.member=m.id WHERE m.organization_id=? AND m.status='active' AND (? OR m.id=?)`,
+        org,
+        +admin,
+        me.id,
+      );
+      const devices = await rows(
+        `SELECT d.id,d.member,d.platform,d.seen,w.id session,w.state,w.confirmed FROM activity_devices d JOIN organization_members m ON m.id=d.member LEFT JOIN work_sessions w ON w.device=d.id AND w.state!='stopped' WHERE m.organization_id=? AND (? OR d.member=?)`,
+        org,
+        +admin,
+        me.id,
+      );
+      return {
+        people,
+        devices,
+        today: formatInTimeZone(now, me.timezone || 'UTC', 'yyyy-MM-dd'),
+      };
+    }
+    check(me.enabled, 403, 'Activity is disabled');
+    if (action === 'approve' || action === 'deny') {
+      check(me.allowed, 403);
+      const code = await hash(
+        z
+          .string()
+          .regex(/^[A-F0-9]{8}$/)
+          .parse(body.code),
+      );
+      const result =
+        action === 'approve'
+          ? await q(
+              'UPDATE device_pairings SET member=? WHERE code=? AND member IS NULL AND expires>?',
+              me.id,
+              code,
+              now,
+            ).run()
+          : await q(
+              'DELETE FROM device_pairings WHERE code=? AND member IS NULL',
+              code,
+            ).run();
+      check(result.meta.changes, 400, 'Check your code or request a new one');
+      return { ok: true };
+    }
+    if (action === 'team') {
+      check(admin, 403);
+      await audit('team', me.org).run();
+      return report(me.org, null, date);
+    }
+    check(
+      member &&
+        (admin || member === me.id) &&
+        (await one(
+          "SELECT id FROM organization_members WHERE id=? AND organization_id=? AND status='active'",
+          member,
+          org,
+        )),
+      403,
+      'Member unavailable',
+    );
+    if (action === 'allow') {
+      check(admin && enabled !== undefined, 403);
+      await db.batch(
+        enabled
+          ? [
+              q('INSERT OR IGNORE INTO activity_members VALUES(?)', member),
+              audit('allow', member),
+            ]
+          : [
+              q(
+                "UPDATE work_sessions SET state='stopped',reason='disabled' WHERE member=? AND state!='stopped'",
+                member,
+              ),
+              q('DELETE FROM activity_devices WHERE member=?', member),
+              q('DELETE FROM activity_members WHERE member=?', member),
+              audit('remove', member),
+            ],
+      );
+    } else if (action === 'report') {
+      check(admin || me.allowed, 403);
+      if (member !== me.id) await audit('report', member).run();
+      return report(me.org, member, date);
+    } else if (action === 'revoke' && device) {
+      await revoke(device, member);
+      await audit(action, member).run();
+    } else if (action === 'close' && body.device) {
+      await db.batch([
+        q(
+          "UPDATE work_sessions SET state='stopped',reason='manual' WHERE member=? AND id=? AND state!='stopped'",
+          member,
+          body.device,
+        ),
+        audit(action, member),
+      ]);
+    } else throw new Problem(400, 'Unknown action');
+    return { ok: true };
+  }
+  async function ingest(device: string, input: unknown) {
+    const event = z
+      .object({
+        id: z.string().uuid(),
+        seq: z.number().int().positive(),
+        start: z.number().int().nonnegative(),
+        state: z.enum(['running', 'paused', 'stopped']),
+        parts: z
+          .array(
+            z
+              .object({
+                kind: z.enum(['app', 'idle', 'unknown', 'gap', 'paused']),
+                app: z
+                  .string()
+                  .regex(/^[\p{L}\p{N}_.()+ -]{1,90}$/u)
+                  .optional(),
+                ms: z.number().int().positive().max(86400000),
+              })
+              .strict(),
+          )
+          .max(100),
+      })
+      .strict()
+      .parse(input);
+    const { id, seq, start, state, parts } = event;
+    const payload = JSON.stringify(event);
+    const s = await one<{ seq: number; confirmed: number; state: string }>(
+      'SELECT seq,confirmed,state FROM work_sessions WHERE id=? AND device=?',
+      id,
+      device,
+    );
+    check(s, 403);
+    if (seq <= s.seq) {
+      check(
+        await one(
+          'SELECT 1 FROM work_events WHERE session=? AND seq=? AND payload=?',
+          id,
+          seq,
+          payload,
+        ),
+        409,
+        'Conflicting replay',
+      );
+      return { seq };
+    }
+    check(
+      s.state !== 'stopped' && seq === s.seq + 1 && start === s.confirmed,
+      409,
+      'Expected sequence ' + (s.seq + 1),
+    );
+    check(parts.length || state !== s.state);
+    let end = start;
+    for (const part of parts) {
+      check((part.kind === 'app') === !!part.app);
+      check((s.state === 'paused') === (part.kind === 'paused'));
+      end += part.ms;
+    }
+    check(end <= now + 5000, 409, 'Check device time');
+    const result = await db.batch([
+      q(
+        `INSERT INTO work_events SELECT id,?,?,?,? FROM work_sessions WHERE id=? AND device=? AND seq=? AND state=? AND confirmed=?`,
+        seq,
+        start,
+        end,
+        payload,
+        id,
+        device,
+        s.seq,
+        s.state,
+        start,
+      ),
+      q(
+        'UPDATE work_sessions SET seq=?,confirmed=?,state=? WHERE id=? AND device=? AND seq=? AND state=? AND confirmed=?',
+        seq,
+        end,
+        state,
+        id,
+        device,
+        s.seq,
+        s.state,
+        start,
+      ),
+      q('UPDATE activity_devices SET seen=? WHERE id=?', now, device),
+    ]);
+    check(
+      result[0]?.meta.changes && result[1]?.meta.changes,
+      409,
+      'Concurrent update',
+    );
+    return { seq };
+  }
+  async function report(org: string, member: string | null, date?: string) {
+    check(
+      date &&
+        /^\d{4}-\d\d-\d\d$/.test(date) &&
+        Number.isFinite(Date.parse(date)),
+    );
+    const settings = await one<{ timezone: string }>(
+      'SELECT timezone FROM activity_settings WHERE org=?',
+      org,
+    );
+    check(settings);
+    const zone = settings.timezone;
+    const next = new Date(Date.parse(date) + 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const start = fromZonedTime(date + 'T00:00:00', zone).getTime(),
+      end = fromZonedTime(next + 'T00:00:00', zone).getTime();
+    const data = await rows<{
+      member: string;
+      started: number;
+      payload: string;
+    }>(
+      `SELECT w.member,e.started,e.payload FROM organization_members m JOIN work_sessions w ON w.member=m.id JOIN work_events e ON e.session=w.id WHERE m.organization_id=? AND m.status='active' AND (? IS NULL OR m.id=?) AND w.started<? AND w.confirmed>? AND e.started<? AND e.ended>?`,
+      org,
+      member,
+      member,
+      end,
+      start,
+      end,
+      start,
+    );
+    const totals: Record<string, Record<string, number>> = Object.create(null);
+    for (const row of data) {
+      let t = row.started;
+      const bucket = (totals[row.member] ??= Object.create(null));
+      for (const part of JSON.parse(row.payload).parts) {
+        const ms = Math.min(end, t + part.ms) - Math.max(start, t);
+        const key = part.app ? 'app:' + part.app : part.kind;
+        if (ms > 0) bucket[key] = (bucket[key] || 0) + ms;
+        t += part.ms;
+      }
+    }
+    return { totals };
+  }
+  return { desktop, web };
+}

@@ -856,12 +856,22 @@
   },
   "footerDescription": "ZeitPal es la solución simple para la gestión de permisos y seguimiento de ausencias. Hecho en Alemania, cumple con GDPR.",
   "getStarted": "Comenzar",
+  "desktop": {
+    "badge": "Piloto de escritorio",
+    "heading": "Descubre cómo se reparte la jornada",
+    "body": "Inicia el contador al trabajar y páusalo para descansar. Al final del día, consulta el tiempo por aplicación y la inactividad por separado. Tu equipo controla el contador.",
+    "privacy": "Sin capturas, títulos de ventanas ni historial de navegación. Chrome cuenta como una aplicación.",
+    "cta": "Ver actividad",
+    "example": "Día de ejemplo",
+    "time": "Tiempo en apps",
+    "idle": "Inactividad"
+  },
   "hero": {
     "cta": "Comenzar Gratis",
     "ctaSecondary": "Ver Demo",
     "pill": "Comenzar Gratis",
-    "subtitle": "ZeitPal hace que la planificación de vacaciones, permisos por enfermedad y gestión de ausencias sea sencilla. Gratuito para equipos pequeños.",
-    "title": "Gestión de permisos que simplemente funciona"
+    "subtitle": "Planifica ausencias, aprueba vacaciones y registra el tiempo por aplicación con la app de escritorio opcional.",
+    "title": "Ausencias y horas de trabajo en un solo lugar"
   },
   "imprint": "Aviso Legal",
   "legal": "Legal",
@@ -1024,8 +1034,8 @@
     }
   },
   "site": {
-    "description": "ZeitPal hace que la planificación de vacaciones, permisos por enfermedad y gestión de ausencias sea sencilla. Cumple con GDPR, Hecho en Alemania. Gratuito para equipos pequeños.",
-    "title": "ZeitPal - Gestión de Permisos que Simplemente Funciona"
+    "description": "Planifica ausencias, aprueba vacaciones y registra el tiempo por aplicación con la app de escritorio opcional.",
+    "title": "ZeitPal | Ausencias y horas de trabajo en un solo lugar"
   },
   "solutions": "Soluciones",
   "stats": {

@@ -1,7 +1,7 @@
 {
   "site": {
-    "title": "ZeitPal - Leave Management That Just Works",
-    "description": "ZeitPal makes vacation planning, sick leave, and absence management effortless. GDPR compliant, Made in Germany. Free for small teams."
+    "title": "ZeitPal | Leave and work time in one place",
+    "description": "Plan absences, approve leave and see where work hours go with optional desktop app tracking."
   },
 
   "blog": "Blog",
@@ -36,10 +36,20 @@
   "privacyPolicyDescription": "Our privacy policy and how we use your data",
   "imprint": "Imprint",
 
+  "desktop": {
+    "badge": "Desktop pilot",
+    "heading": "See where the day went",
+    "body": "Press Play when work starts. Pause for breaks. At the end of the day, see time by application and idle time separately. Your team controls when the timer runs.",
+    "privacy": "No screenshots, window titles or browsing history. Chrome counts as one app.",
+    "cta": "Explore app activity",
+    "example": "Example day",
+    "time": "Time in apps",
+    "idle": "Idle"
+  },
   "hero": {
     "pill": "Start for Free",
-    "title": "Leave management that just works",
-    "subtitle": "ZeitPal makes vacation planning, sick leave, and absence management effortless. Free for small teams.",
+    "title": "Leave and work time in one place",
+    "subtitle": "Plan absences, approve leave and see where work hours go with optional desktop app tracking.",
     "cta": "Start for Free",
     "ctaSecondary": "Watch Demo"
   },

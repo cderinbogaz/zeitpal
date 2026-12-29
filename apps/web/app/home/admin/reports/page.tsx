@@ -13,6 +13,7 @@ export default function AdminReportsPage() {
       />
 
       <PageBody>
+        <a className="mb-5 inline-block font-medium underline" href="/home/activity"><Trans i18nKey="common:routes.activity" /> →</a>
         <ReportsDashboard />
       </PageBody>
     </>

@@ -1,8 +1,9 @@
 #:schema node_modules/wrangler/config-schema.json
 
 name = "zeitpal"
-main = ".open-next/worker.js"
+main = "worker.mjs"
 compatibility_date = "2024-12-01"
+keep_names = false
 compatibility_flags = ["nodejs_compat"]
 
 # Static assets configuration
@@ -55,3 +56,6 @@ AUTH_EMAIL_FROM = "ZeitPal <hello@mg.zeitpal.com>"
 # - AUTH_MICROSOFT_ENTRA_ID_SECRET
 # - AUTH_MICROSOFT_ENTRA_ID_TENANT_ID
 # - MAILGUN_API_KEY
+
+[triggers]
+crons = ["17 2 * * *"]

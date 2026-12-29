@@ -1,6 +1,6 @@
 'use client';
 
-import Image from 'next/image';
+
 
 import {
   ArrowRightIcon,
@@ -133,16 +133,23 @@ function Home() {
           }
           cta={<MainCallToActionButton />}
           image={
-            <Image
-              priority
-              className={
-                'dark:border-primary/10 rounded-2xl border border-gray-200 shadow-2xl'
-              }
-              width={3558}
-              height={2222}
-              src={`/images/dashboard.webp`}
-              alt={`ZeitPal Dashboard - Leave Management`}
-            />
+            <section id="activity" className="mx-auto grid w-full max-w-5xl items-center gap-8 rounded-3xl bg-slate-950 p-6 text-left text-white md:grid-cols-2 md:p-12">
+              <div className="min-w-0 space-y-4">
+                <span className="text-sm font-semibold tracking-wide text-teal-300">{t('desktop.badge')}</span>
+                <h2 className="text-3xl font-semibold tracking-tight">{t('desktop.heading')}</h2>
+                <p className="text-base leading-relaxed text-slate-200">{t('desktop.body')}</p>
+                <p className="text-sm leading-relaxed text-slate-300">{t('desktop.privacy')}</p>
+                <a href="/home/activity" className="inline-flex items-center gap-2 text-base font-medium text-teal-300 hover:underline">{t('desktop.cta')} <ArrowRightIcon className="size-4 shrink-0"/></a>
+              </div>
+              <div className="min-w-0 space-y-5 rounded-2xl bg-white p-5 text-sm text-slate-900 md:p-7">
+                <div className="flex flex-wrap justify-between gap-2 text-slate-600"><span>{t('desktop.time')}</span><span>{t('desktop.example')}</span></div>
+                <p className="text-4xl font-semibold tabular-nums">6h 40m</p>
+                {[['AutoCAD','3h 20m',50],['SketchUp','2h 00m',30],['Chrome','1h 20m',20]].map(([name,time,width])=>
+                  <div key={name}><div className="mb-2 flex flex-wrap justify-between gap-1 font-medium"><span>{name}</span><span>{time}</span></div>
+                  <div className="h-2 rounded-full bg-slate-100"><div className="h-full rounded-full bg-teal-600" style={{width:width+'%'}}/></div></div>)}
+                <div className="flex justify-between border-t pt-4 text-slate-600"><span>{t('desktop.idle')}</span><span>25m</span></div>
+              </div>
+            </section>
           }
         />
       </div>

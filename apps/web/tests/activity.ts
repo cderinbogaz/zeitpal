@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
+import { service } from '../lib/services/activity';
+
+const sql = new DatabaseSync(':memory:');
+for (const f of [
+  ...readdirSync('migrations')
+    .filter((x) => x.endsWith('.sql'))
+    .sort(),
+  '0006_activity.sql',
+])
+  sql.exec(readFileSync('migrations/' + f, 'utf8'));
+for (const id of ['a', 'b']) {
+  sql
+    .prepare('insert into organizations(id,name,slug) values(?,?,?)')
+    .run(id, id, id);
+  sql.prepare('insert into users(id,email) values(?,?)').run(id, id);
+  sql
+    .prepare(
+      "insert into organization_members(id,organization_id,user_id,role) values(?,?,?,'admin')",
+    )
+    .run(id, id, id);
+}
+sql.exec(
+  "insert into work_sessions values('1','a','dev',0,0,'running',0,null)",
+);
+assert.throws(() =>
+  sql.exec(
+    "insert into work_sessions values('2','a','dev',0,0,'running',0,null)",
+  ),
+);
+sql.exec('delete from work_sessions');
+console.log('schema and open-session constraint passed');
+
+const db = {
+  prepare(query: string) {
+    const stmt = sql.prepare(query);
+    return {
+      bind(...values: string[]) {
+        const run = () => ({ meta: stmt.run(...values) });
+        return {
+          run,
+          first: () => stmt.get(...values),
+          all: () => ({ results: stmt.all(...values) }),
+        };
+      },
+    };
+  },
+  batch(ops: { run: () => unknown }[]) {
+    sql.exec('BEGIN');
+    try {
+      const res = ops.map((o) => o.run());
+      sql.exec('COMMIT');
+      return res;
+    } catch (e) {
+      sql.exec('ROLLBACK');
+      throw e;
+    }
+  },
+};
+async function tests() {
+  const start = Date.parse('2026-01-01T09:00Z');
+  const api = service(db, start);
+  const web = (action: string, params = {}) =>
+    api.web('a', { action, org: 'a', member: 'a', ...params });
+  await assert.rejects(web('info', { org: 'b' }));
+  await assert.rejects(web('approve'));
+  await web('settings', { enabled: true, timezone: 'UTC' });
+  await web('allow', { enabled: true });
+  const call = async (action: string, data = {}, key = '', time = start) =>
+    service(db, time).desktop(action, data, key, 'test') as Promise<
+      Record<string, string>
+    >;
+  const { secret, code } = await call('pair', { platform: 'macos' });
+  await web('approve', { code });
+  const tokens = await call('token', {}, secret);
+  await assert.rejects(call('token', {}, secret));
+  let { access, refresh } = await call('refresh', {}, tokens.refresh);
+  await assert.rejects(call('refresh', {}, tokens.refresh));
+  await assert.rejects(call('current', {}, tokens.access));
+  console.log(
+    'eligibility, tenant boundary, pairing, replay and rotation passed',
+  );
+  const id = crypto.randomUUID();
+  await call('sessions', { id }, access);
+  await call('sessions', { id }, access);
+  await assert.rejects(call('sessions', { id: crypto.randomUUID() }, access));
+  let t = start;
+  for (const [seq, state, parts] of [
+    [
+      1,
+      'paused',
+      [
+        ['AutoCAD', 40],
+        ['Chrome', 20],
+      ],
+    ],
+    [2, 'running', [['paused', 10]]],
+    [
+      3,
+      'stopped',
+      [
+        ['WhatsApp', 10],
+        ['idle', 10],
+      ],
+    ],
+  ] as const) {
+    const e = {
+      id,
+      seq,
+      start: t,
+      state,
+      parts: parts.map(([app, n]) => {
+        t += n * 60000;
+        return {
+          ms: n * 60000,
+          ...(['idle', 'paused'].includes(app)
+            ? { kind: app }
+            : { kind: 'app', app }),
+        };
+      }),
+    };
+    ({ access, refresh } = await call('refresh', {}, refresh, t));
+    await assert.rejects(call('events', { ...e, seq: seq + 1 }, access, t));
+    await call('events', e, access, t);
+    await call('events', e, access, t);
+    await assert.rejects(call('events', { ...e, start: t }, access, t));
+  }
+  const report = (await web('team', { date: '2026-01-01' })) as {
+    totals: Record<string, Record<string, number>>;
+  };
+  assert.deepEqual(
+    { ...report.totals.a },
+    {
+      'app:AutoCAD': 2400000,
+      'app:Chrome': 1200000,
+      paused: 600000,
+      'app:WhatsApp': 600000,
+      idle: 600000,
+    },
+  );
+  await assert.rejects(web('report', { member: 'b' }));
+  await web('settings', { enabled: true, timezone: 'Asia/Tokyo' });
+  await assert.rejects(web('team', { org: 'b', date: '2026-01-01' }));
+  sql.exec("UPDATE organization_members SET role='employee' WHERE id='a'");
+  await assert.rejects(web('team', { date: '2026-01-01' }));
+  await assert.rejects(web('settings', { enabled: false, timezone: 'UTC' }));
+  sql.exec("UPDATE organization_members SET role='admin' WHERE id='a'");
+  await web('allow', { enabled: false });
+  await assert.rejects(call('current', {}, access));
+  const { cleanup } = await import('../activity-cleanup.mjs');
+  await cleanup(db, start + 32 * 86400000);
+  assert.equal(sql.prepare('select 1 from work_events').get(), undefined);
+  assert.equal(sql.prepare('select 1 from work_sessions').get(), undefined);
+  console.log(
+    'fixture, duplicate starts, sequence gaps, replay, reports and revocation passed',
+  );
+}
+tests();
