@@ -90,6 +90,37 @@ async function test() {
   await assert.rejects(web('admin', 'saveEmail'));
   await assert.rejects(web('outside', 'emailPreferences'));
   await web('owner', 'saveEmail');
+  const employee = service(db, now);
+  const view = (action: string, opts = {}) =>
+    employee.web('member', {
+      org: 'org',
+      member: 'member',
+      date: '2026-05-14',
+      action,
+      ...opts,
+    });
+  await assert.rejects(view('report'));
+  await assert.rejects(view('team'));
+  await assert.rejects(view('report', { member: 'owner' }));
+  const latest = (await view('latest')) as { session: { tracked: number } };
+  assert.equal(latest.session.tracked, 2 * hour);
+  assert(!JSON.stringify(latest).includes('bucket'));
+  for (const response of [
+    latest,
+    await view('emailPreferences'),
+    await view('info'),
+  ]) {
+    assert(
+      !/Revit|SketchUp|owner app|admin app/.test(JSON.stringify(response)),
+    );
+  }
+  const ownerView = await service(db, now).web('owner', {
+    action: 'report',
+    org: 'org',
+    member: 'member',
+    date: '2026-05-14',
+  });
+  assert(JSON.stringify(ownerView).includes('Revit'));
   const sent: EmailOptions[] = [];
   const mail = async (_env: CloudflareEnv, options: EmailOptions) => {
     sent.push(options);
@@ -115,7 +146,8 @@ async function test() {
   assert(
     !member.text.includes('admin app') &&
       !member.text.includes('Review: below') &&
-      member.text.includes('02:00:00  Revit'),
+      member.text.includes('02:00:00 tracked') &&
+      !/Revit|SketchUp|Focus|review:|%/i.test(member.text + member.html),
   );
   assert(!summary({ 'app:Chrome': 100 }, config).review);
   await web('member', 'personalEmail');

@@ -25,8 +25,7 @@ export const defaults: Digest = {
   team: true,
   hour: 18,
   subject: 'Daily app activity',
-  intro:
-    'Here is the time recorded by the desktop timer. Check the breakdown and add context when reviewing the day.',
+  intro: 'Here is the time recorded by the desktop timer.',
   focus: '',
   target: 0,
 };
@@ -101,6 +100,16 @@ export function message(
         name +
         '\nNo synced time. Check for leave, offline work or a stopped timer.'
       );
+    if (!team) {
+      const tracked = Object.entries(bucket).reduce(
+        (ms, [key, n]) =>
+          key.startsWith('app:') || key === 'idle' || key === 'unknown'
+            ? ms + n
+            : ms,
+        0,
+      );
+      return name + ' · ' + time(tracked) + ' tracked';
+    }
     const { lines, note, total } = summary(bucket, config);
     return [
       name +
@@ -122,9 +131,9 @@ export function message(
       .join('\n');
   });
   const missing = people.filter((p) => !p.bucket).length;
-  const reviews = people.filter(
-    (p) => p.bucket && summary(p.bucket, config).review,
-  ).length;
+  const reviews =
+    team &&
+    people.filter((p) => p.bucket && summary(p.bucket, config).review).length;
   const overview = team
     ? [
         people.length + ' enabled',
@@ -135,11 +144,19 @@ export function message(
         .filter(Boolean)
         .join(' · ')
     : '';
-  const disclaimer =
-    'Only synced intervals are included. Browser time covers all sites. Meetings, research and offline work may be missing. App time alone cannot establish quality of work.';
+  const intro =
+    !team &&
+    config.intro.startsWith(
+      'Here is the time recorded by the desktop timer. Check the breakdown',
+    )
+      ? defaults.intro
+      : config.intro;
+  const disclaimer = !team
+    ? 'Only synced time is included. Application breakdowns are visible only to organization admins.'
+    : 'Only synced intervals are included. Browser time covers all sites. Meetings, research and offline work may be missing. App time alone cannot establish quality of work.';
   const text = [
     org + ' · ' + day + ' · ' + zone,
-    config.intro,
+    intro,
     overview,
     ...blocks,
     disclaimer,
@@ -156,7 +173,7 @@ export function message(
     <strong style="color:#08776b">ZeitPal</strong>
     <h2 style="margin:8px 0">${escape(title)}</h2>
     <div style="color:#526966">${escape(org)} · ${escape(zone)}</div>
-    <p>${escape(config.intro).replaceAll('\n', '<br>')}</p>
+    <p>${escape(intro).replaceAll('\n', '<br>')}</p>
     ${overview ? '<p style="background:#e9f7f4;padding:14px">' + escape(overview) + '</p>' : ''}
     ${blocks
       .map((block) => {

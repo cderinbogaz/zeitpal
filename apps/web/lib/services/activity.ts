@@ -163,6 +163,7 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
     const body = z
       .object({
         action: z.string(),
+        known: z.string().max(200).optional(),
         digest: digestSchema.optional(),
         org: z.string().optional(),
         member: z.string().optional(),
@@ -219,7 +220,14 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         me.id,
       ));
       return {
-        config,
+        config: admin
+          ? config
+          : {
+              ...defaults,
+              team: false,
+              personal: config.personal,
+              hour: config.hour,
+            },
         owner: admin ? prefs?.name : undefined,
         canEdit: admin && prefs?.owner === me.id,
         optedOut,
@@ -326,6 +334,66 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
       await db.batch(ops);
       return { ok: true };
     }
+    if (action === 'latest') {
+      check(
+        me.enabled && me.allowed,
+        403,
+        'Tracking is disabled for this account',
+      );
+      // Always derive the membership from the signed-in user. Never accept
+      // a session ID or employee ID as authority to read app details.
+      const session = await one<{
+        id: string;
+        started: number;
+        confirmed: number;
+        state: string;
+        seq: number;
+      }>(
+        'SELECT id,started,confirmed,state,seq FROM work_sessions WHERE member=? ORDER BY started DESC,rowid DESC LIMIT 1',
+        me.id,
+      );
+      if (!session) return { session: null };
+      const { id, ...timing } = session;
+      const revision = [
+        me.role,
+        id,
+        session.seq,
+        session.state,
+        me.timezone,
+      ].join('/');
+      // Avoid re-reading a full workday on each poll while the timer is stopped.
+      if (body.known === revision) return { unchanged: true };
+      if (!admin) {
+        const total = await one<{ ms: number }>(
+          `SELECT COALESCE(SUM(json_extract(j.value,'$.ms')),0) ms FROM work_events e,json_each(e.payload,'$.parts') j WHERE e.session=? AND e.seq<=? AND json_extract(j.value,'$.kind') IN ('app','idle','unknown')`,
+          id,
+          session.seq,
+        );
+        return {
+          session: {
+            ...timing,
+            revision,
+            timezone: me.timezone,
+            tracked: total?.ms ?? 0,
+          },
+        };
+      }
+      const parts = await rows<{ key: string; ms: number }>(
+        `SELECT COALESCE('app:' || json_extract(j.value,'$.app'),json_extract(j.value,'$.kind')) AS key,
+        SUM(json_extract(j.value,'$.ms')) AS ms FROM work_events e,json_each(e.payload,'$.parts') j
+        WHERE e.session=? AND e.seq<=? GROUP BY 1`,
+        id,
+        session.seq,
+      );
+      return {
+        session: {
+          ...timing,
+          revision,
+          timezone: me.timezone,
+          bucket: Object.fromEntries(parts.map(({ key, ms }) => [key, ms])),
+        },
+      };
+    }
     if (action === 'info') {
       const pending = admin
         ? await rows(
@@ -334,7 +402,9 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
           )
         : [];
       const people = await rows(
-        `SELECT m.id,u.email,COALESCE(u.name,u.email) name,p.member IS NOT NULL allowed,n.status FROM organization_members m JOIN users u ON u.id=m.user_id LEFT JOIN activity_members p ON p.member=m.id LEFT JOIN activity_notices n ON n.org=m.organization_id AND n.email=u.email WHERE m.organization_id=? AND m.status='active' AND (? OR m.id=?)`,
+        `SELECT m.id,u.email,COALESCE(u.name,u.email) name,p.member IS NOT NULL allowed,n.status,
+          (SELECT w.id || '/' || w.seq || '/' || w.state FROM work_sessions w WHERE w.member=m.id ORDER BY w.started DESC,w.rowid DESC LIMIT 1) revision
+          FROM organization_members m JOIN users u ON u.id=m.user_id LEFT JOIN activity_members p ON p.member=m.id LEFT JOIN activity_notices n ON n.org=m.organization_id AND n.email=u.email WHERE m.organization_id=? AND m.status='active' AND (? OR m.id=?)`,
         org,
         +admin,
         me.id,
@@ -420,7 +490,11 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
             ],
       );
     } else if (action === 'report') {
-      check(admin || me.allowed, 403);
+      check(
+        admin,
+        403,
+        'Only organization admins can view application breakdowns.',
+      );
       if (member !== me.id) await audit('report', member).run();
       return report(me.org, member, date);
     } else if (action === 'revoke' && device) {

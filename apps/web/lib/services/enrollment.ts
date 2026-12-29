@@ -22,7 +22,7 @@ export function installationMail(to: string, org: string) {
     'Recording starts automatically when connected. Look for the recording indicator. You can pause, stop or sign out in the app. Reopening after quitting during recording starts a new session.',
   ];
   const privacy =
-    'Your organization’s admins can see foreground app names, time per app and idle time. No screenshots, keystrokes or URLs are recorded. Activity is retained for 30 days. Daily reports may go to you and the workspace owner.';
+    'Your organization’s admins can see foreground app names, time per app and idle time. No screenshots, keystrokes or URLs are recorded. Activity is retained for 30 days. You may receive a daily time total. Only organization admins see the app breakdown.';
   return {
     subject,
     to,

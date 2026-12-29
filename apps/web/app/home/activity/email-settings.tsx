@@ -28,9 +28,14 @@ async function request<T>(org: string, action: string, body = {}) {
   if (!res.data) throw new Error(res.error || 'Unable to load settings');
   return res.data;
 }
-export function usePreferences(org: string, enabled: boolean) {
+export function usePreferences(
+  org: string,
+  enabled: boolean,
+  member: string,
+  role: string,
+) {
   return useQuery({
-    queryKey: ['activity', org, 'email'],
+    queryKey: ['activity', org, 'email', member, role],
     queryFn: () => request<Prefs>(org, 'emailPreferences'),
     enabled,
   });
@@ -88,7 +93,7 @@ export function EmailSettings({
       </summary>
       {allowed && prefs.config.personal && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>My personal email is {prefs.optedOut ? 'off' : 'on'}.</span>
+          <span>My daily time summary is {prefs.optedOut ? 'off' : 'on'}.</span>
           <Button
             variant="outline"
             disabled={mutation.isPending}
@@ -114,7 +119,7 @@ export function EmailSettings({
                 checked={draft.personal}
                 onChange={(e) => change({ personal: e.target.checked })}
               />
-              Individual emails for enabled members who haven’t opted out
+              Personal time totals only for subscribed members
             </label>
             <label className="flex items-center gap-3">
               <input

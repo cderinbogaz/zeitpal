@@ -81,7 +81,9 @@ export function Setup({ name, email }: { name: string; email: string }) {
         }),
       });
       if (result.error) throw new Error(result.error);
-      window.location.replace(activity ? '/home/activity?welcome=1' : '/home?welcome=1');
+      window.location.replace(
+        activity ? '/home/activity?welcome=1' : '/home?welcome=1',
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Could not save. Try again.',
@@ -262,7 +264,8 @@ export function Setup({ name, email }: { name: string; email: string }) {
                       checked={personal}
                       onChange={(e) => setPersonal(e.target.checked)}
                     />
-                    Each enabled member gets their own app breakdown
+                    Each enabled member gets their total tracked time, without
+                    app details
                   </label>
                   <label className="flex items-start gap-3">
                     <input
@@ -270,7 +273,7 @@ export function Setup({ name, email }: { name: string; email: string }) {
                       checked={team}
                       onChange={(e) => setTeam(e.target.checked)}
                     />
-                    I get the team report as owner
+                    I get the team’s app breakdown as owner
                   </label>
                   {(personal || team) && (
                     <label className="block">
@@ -290,7 +293,8 @@ export function Setup({ name, email }: { name: string; email: string }) {
                   )}
                   <p className="text-muted-foreground">
                     Only your account is enabled to start. Choose employees and
-                    edit emails after setup. Employees can pause or stop at any time. No screenshots or URLs.
+                    edit emails after setup. Employees can pause or stop at any
+                    time. No screenshots or URLs.
                   </p>
                 </fieldset>
               )}

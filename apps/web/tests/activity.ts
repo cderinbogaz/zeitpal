@@ -135,6 +135,8 @@ async function tests() {
   await checkInvites();
   await web('settings', { enabled: true, timezone: 'UTC' });
   await web('allow', { enabled: true });
+  assert.equal(((await web('latest')) as { session: unknown }).session, null);
+  await assert.rejects(web('latest', { org: 'b' }));
   const call = async (action: string, data = {}, key = '', time = start) =>
     service(db, time).desktop(action, data, key, 'test') as Promise<
       Record<string, string>
@@ -213,6 +215,22 @@ async function tests() {
       idle: 600000,
     },
   );
+  const latest = async () =>
+    (
+      (await web('latest')) as {
+        session: {
+          state: string;
+          bucket: Record<string, number>;
+          revision: string;
+        };
+      }
+    ).session;
+  const stopped = await latest();
+  assert.equal(stopped.state, 'stopped');
+  assert.deepEqual({ ...stopped.bucket }, { ...report.totals.a });
+  assert.deepEqual(await web('latest', { known: stopped.revision }), {
+    unchanged: true,
+  });
   await assert.rejects(web('report', { member: 'b' }));
   // A single batch spanning local midnight and the spring-forward day.
   await web('settings', { enabled: true, timezone: 'Europe/Berlin' });
@@ -230,6 +248,8 @@ async function tests() {
       spring + 24 * hour,
       JSON.stringify({ parts: [{ kind: 'idle', ms: 24 * hour }] }),
     );
+  assert.deepEqual((await latest()).bucket, { idle: 24 * hour });
+  assert.notEqual((await latest()).revision, stopped.revision);
   for (const [date, hours] of [
     ['2026-03-28', 0.5],
     ['2026-03-29', 23],
@@ -248,6 +268,7 @@ async function tests() {
   await assert.rejects(web('settings', { enabled: false, timezone: 'UTC' }));
   sql.exec("UPDATE organization_members SET role='admin' WHERE id='a'");
   await web('allow', { enabled: false });
+  await assert.rejects(web('latest'));
   await assert.rejects(call('current', {}, access));
   const { cleanup } = await import('../activity-cleanup.mjs');
   await cleanup(db, start + 132 * 86400000);

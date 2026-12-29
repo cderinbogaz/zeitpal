@@ -40,7 +40,7 @@ try {
       await page.locator('a[href="#downloads"]').first().click();
     for (const extension of ['.zip', '.exe']) {
       await page
-        .locator('a[href*="desktop-v0.2.0/"][href$="' + extension + '"]')
+        .locator('a[href*="desktop-v0.3.0/"][href$="' + extension + '"]')
         .waitFor();
     }
     for (const width of [375, 1366]) {

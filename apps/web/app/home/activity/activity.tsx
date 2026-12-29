@@ -15,6 +15,13 @@ import { apiFetch } from '~/lib/utils/csrf';
 
 import { EmailSettings, usePreferences } from './email-settings';
 import { Enroll, Guide, type Pending, type Person } from './enroll';
+import {
+  AppTimes,
+  type Bucket,
+  LatestSession,
+  duration,
+  pollMs,
+} from './latest-session';
 
 type Org = {
   id: string;
@@ -35,7 +42,7 @@ type Device = {
   state?: string;
   confirmed: number;
 };
-type Bucket = Record<string, number>;
+
 const card = 'min-w-0 rounded-2xl border p-5 space-y-4';
 const input = 'bg-background rounded-lg border px-3 py-2 min-w-0 max-w-full';
 const button =
@@ -49,17 +56,13 @@ async function query<T>(action: string, params = {}) {
   if (!result.data) throw new Error(result.error || 'Unavailable');
   return result.data;
 }
-function duration(ms = 0) {
-  const s = Math.floor(ms / 1000);
-  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
-    .map((n) => String(n).padStart(2, '0'))
-    .join(':');
-}
 export default function Activity() {
   const { t } = useTranslation('common');
-  const [id, set] = useState('');
+  const [id, set] = useState(useSearchParams().get('org') || '');
   const { data, error } = useQuery({
     queryKey: ['activity', 'organizations'],
+    staleTime: 0,
+    refetchInterval: pollMs,
     queryFn: () => query<{ orgs: Org[] }>('organizations'),
   });
   const org =
@@ -97,7 +100,7 @@ function Workspace({ me }: { me: Org }) {
   const { org } = me,
     admin = me.role === 'admin';
   const welcome = useSearchParams().get('welcome') === '1';
-  const prefs = usePreferences(org, !!me.enabled);
+  const prefs = usePreferences(org, !!me.enabled, me.id, me.role);
   const cache = useQueryClient();
   const [day, setDay] = useState('');
   const [tz, setTz] = useState(
@@ -106,10 +109,11 @@ function Workspace({ me }: { me: Org }) {
 
   const info = useQuery({
     queryKey: ['activity', org],
-    refetchInterval: me.enabled ? 15000 : false,
+    refetchInterval: me.enabled ? pollMs : false,
+    staleTime: 0,
     queryFn: () =>
       query<{
-        people: Person[];
+        people: (Person & { revision: string | null })[];
         pending: Pending[];
         devices: Device[];
         today: string;
@@ -118,11 +122,21 @@ function Workspace({ me }: { me: Org }) {
       }),
   });
   const date = day || info.data?.today;
+  // Reload the daily breakdown only when a member's session changes.
+  const revisions = info.data?.people.map((p) => [p.id, p.revision]);
   const report = useQuery({
-    queryKey: ['activity', org, date],
-    enabled: !!(date && me.enabled && (admin || me.allowed)),
+    queryKey: ['activity', org, date, me.id, me.role, revisions],
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === org &&
+      query.queryKey[2] === date &&
+      query.queryKey[3] === me.id &&
+      query.queryKey[4] === me.role
+        ? previous
+        : undefined,
+    gcTime: 30000,
+    enabled: !!(date && me.enabled && admin),
     queryFn: () =>
-      query<{ totals: Record<string, Bucket> }>(admin ? 'team' : 'report', {
+      query<{ totals: Record<string, Bucket> }>('team', {
         org,
         date,
         member: me.id,
@@ -142,9 +156,64 @@ function Workspace({ me }: { me: Org }) {
   });
   const save = update.mutate;
   const people = info.data?.people || [];
+  const hasSessions = people.some((p) => p.revision);
   return (
     <>
-      {admin && <Guide name={me.name} welcome={welcome} />}
+      {admin && welcome && <Guide name={me.name} welcome={welcome} />}
+      {!!me.enabled && !!me.allowed && (
+        <LatestSession org={org} member={me.id} />
+      )}
+      {(!welcome || hasSessions) && !!me.enabled && admin && (
+        <section className={card}>
+          <div className={row}>
+            <h2 className="text-lg font-semibold">Team application time</h2>
+            <input
+              className={input}
+              type="date"
+              aria-label="Report day"
+              value={date || ''}
+              onChange={(e) => setDay(e.target.value)}
+            />
+            <button
+              className={input}
+              onClick={() =>
+                cache.invalidateQueries({ queryKey: ['activity'] })
+              }
+            >
+              Refresh
+            </button>
+          </div>
+          <p className="text-muted-foreground">
+            {me.timezone} · Updates automatically after sync. Idle starts after
+            five minutes without input. Browser time includes all tabs.
+          </p>
+          {report.isPending
+            ? 'Loading…'
+            : report.data &&
+              people
+                .filter((p) => p.allowed || report.data?.totals[p.id])
+                .map((p) => (
+                  <Breakdown
+                    key={p.id}
+                    person={p}
+                    config={prefs.data?.config}
+                    bucket={report.data.totals[p.id]}
+                  />
+                ))}
+        </section>
+      )}
+      {admin &&
+        !welcome &&
+        (hasSessions ? (
+          <details className={card}>
+            <summary className="cursor-pointer font-semibold">
+              Set up team tracking
+            </summary>
+            <Guide name={me.name} welcome={false} />
+          </details>
+        ) : (
+          <Guide name={me.name} welcome={false} />
+        ))}
       {admin && !!me.enabled && info.data && (
         <Enroll
           org={org}
@@ -207,8 +276,8 @@ function Workspace({ me }: { me: Org }) {
             Open ZeitPal and select{' '}
             <strong>Sign in &amp; start tracking</strong>. Use your assigned
             work email for {me.name}. Recording starts when you connect. You can
-            pause or stop anytime. Admins see app names, time per app and idle
-            time.
+            pause or stop anytime. Only admins see app names, time per app and
+            idle time.
           </p>
         ) : (
           <p>
@@ -223,6 +292,7 @@ function Workspace({ me }: { me: Org }) {
       {prefs.error && <p role="alert">{prefs.error.message}</p>}
       {!!me.enabled && prefs.data && (
         <EmailSettings
+          key={me.role + me.id}
           prefs={prefs.data}
           org={org}
           name={me.name}
@@ -245,47 +315,6 @@ function Workspace({ me }: { me: Org }) {
           report.error?.message ||
           (update.isSuccess ? 'Saved' : '')}
       </p>
-      {!!me.enabled && !!(admin || me.allowed) && (
-        <section className={card}>
-          <div className={row}>
-            <h2 className="text-lg font-semibold">
-              {admin ? 'Team' : 'My'} application time
-            </h2>
-            <input
-              className={input}
-              type="date"
-              aria-label="Report day"
-              value={date || ''}
-              onChange={(e) => setDay(e.target.value)}
-            />
-            <button
-              className={input}
-              onClick={() =>
-                cache.invalidateQueries({ queryKey: ['activity'] })
-              }
-            >
-              Refresh
-            </button>
-          </div>
-          <p className="text-muted-foreground">
-            {me.timezone} · Confirmed time only. Idle starts after five minutes
-            without input. Browser time includes all tabs.
-          </p>
-          {report.isFetching
-            ? 'Loading…'
-            : report.data &&
-              people
-                .filter((p) => p.allowed || report.data?.totals[p.id])
-                .map((p) => (
-                  <Breakdown
-                    key={p.id}
-                    person={p}
-                    config={prefs.data?.config}
-                    bucket={report.data.totals[p.id]}
-                  />
-                ))}
-        </section>
-      )}
       {info.data?.devices.map((d) => (
         <section className={card} key={d.id}>
           <h3 className="font-semibold break-all">
@@ -362,26 +391,7 @@ function Breakdown({
       </summary>
       <div className="mt-4 space-y-3">
         {focus?.note && <p>{focus.note}</p>}
-        {apps.map(([key, ms]) => (
-          <div key={key}>
-            <div className={row}>
-              <span className="break-all">{key.slice(4)}</span>
-              <span className="font-mono">
-                {duration(ms)} · {((ms * 100) / foreground).toFixed(1)}%
-              </span>
-            </div>
-            <div className="bg-muted mt-1 h-2 rounded">
-              <div
-                className="h-full rounded bg-teal-600"
-                style={{ width: (ms * 100) / foreground + '%' }}
-              />
-            </div>
-          </div>
-        ))}
-        <p>
-          Idle {duration(bucket.idle)} · Paused {duration(bucket.paused)} ·
-          Unknown {duration(bucket.unknown)} · Unobserved {duration(bucket.gap)}
-        </p>
+        <AppTimes bucket={bucket} />
       </div>
     </details>
   );

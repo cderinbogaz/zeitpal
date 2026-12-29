@@ -96,6 +96,16 @@ const { id, started } = await post(
   { id: crypto.randomUUID() },
   access,
 );
+if (process.argv[2] === 'live') {
+  const { liveSession } = await import('./live-session.mjs');
+  try {
+    await liveSession({ cookie, post, access, id, started });
+  } finally {
+    await post('desktop/revoke', {}, access);
+  }
+  process.exit(0);
+}
+await new Promise((resolve) => setTimeout(resolve, 1000));
 await post(
   'desktop/events',
   {
