@@ -1,0 +1,21 @@
+name: Windows release check
+on:
+  workflow_dispatch:
+  push:
+    branches: [live-activity, windows-pilot-check]
+    paths:
+      - 'apps/desktop/tests/windows/**'
+      - '.github/workflows/windows-pilot-check.yml'
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install, launch twice and uninstall the published pilot
+        shell: powershell
+        run: ./apps/desktop/tests/windows/pilot.ps1

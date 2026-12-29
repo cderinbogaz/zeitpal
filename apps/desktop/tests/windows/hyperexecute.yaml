@@ -1,0 +1,7 @@
+version: '0.1'
+runson: win
+matrix:
+  scenario: ['pilot']
+testSuites:
+  - powershell.exe -NoProfile -NonInteractive -File .\pilot.ps1
+jobLabel: ['ZeitPal Windows pilot']
