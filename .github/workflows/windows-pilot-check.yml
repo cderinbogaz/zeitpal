@@ -13,7 +13,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 7
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install, launch twice and uninstall the published pilot

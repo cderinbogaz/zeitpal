@@ -23,7 +23,7 @@ function Invoke-Setup([string]$Path, [string]$Arguments) {
   if (!$setup.WaitForExit(90000)) { throw 'Setup did not finish' }
   if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
 }
-function Test-Splash {
+function Test-Splash([switch]$BeginLogin) {
   $process = Start-Process $exe -PassThru
   try {
     for ($i=0; $i -lt 45; $i++) {
@@ -38,6 +38,25 @@ function Test-Splash {
       if ($names -contains 'Sign in & start tracking' -and $names -contains 'Connect your work account') {
         if ($names -contains 'Pause' -or $names -contains 'Stop') { throw 'Unexpected recording controls before sign-in' }
         Write-Host "Verified sign-in screen in native window. Title = $($window.Current.Name)"
+        if ($BeginLogin) {
+          $button = $nodes | Where-Object {
+            $_.Current.Name -eq 'Sign in & start tracking' -and
+            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button
+          } | Select-Object -First 1
+          if (!$button.Current.IsEnabled) { continue }
+          $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          for ($attempt=0; $attempt -lt 10; $attempt++) {
+            Start-Sleep -Seconds 1
+            $elements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+              [System.Windows.Automation.Condition]::TrueCondition)
+            $waiting = $elements | Where-Object { $_.Current.Name -like 'Finish signing in through your browser*' }
+            if ($waiting -and (Get-NetTCPConnection -State Listen -OwningProcess $process.Id -LocalAddress '127.0.0.1' -ErrorAction SilentlyContinue)) {
+              Write-Host 'Desktop sign-in started and the local callback is listening'
+              return
+            }
+          }
+          throw 'Desktop sign-in did not reach the browser handoff'
+        }
         return
       }
     }
@@ -55,7 +74,7 @@ try {
   Invoke-Setup $installer "/S /D=$install"
   if (!(Test-Path $exe)) { throw 'App executable missing' }
   Write-Host "Installed ZeitPal $((Get-Item $exe).VersionInfo.ProductVersion)"
-  Test-Splash
+  Test-Splash -BeginLogin
   Test-Splash
   Write-Host 'Relaunch passed'
 } finally {
