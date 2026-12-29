@@ -3,17 +3,20 @@ async function update(action=''){
  try{
  const s=await window.__TAURI__.core.invoke('control',{action})
  const active=['running','paused'].includes(s.state)
- const next=!s.ready?'pair':!active?'start':s.state==='running'?'pause':'resume'
- el('status').textContent=s.failed?'Halted':!s.ready?'Not connected':s.state||'Ready'
- el('label').textContent=s.code?'Enter this code in ZeitPal':'Session time'
+ const next=!s.ready?'login':!active?'start':s.state==='running'?'pause':'resume'
+ el('status').textContent=s.failed?'Halted':!s.ready?'Sign in':s.state==='running'?'● Recording':s.state==='paused'?'Paused':'Stopped'
+ el('status').classList.toggle('live',s.state==='running')
+ el('timer').hidden=!s.ready
+ el('splash').hidden=s.ready
+ el('label').textContent=s.organization||'Session time'
  const sec=Math.floor(s.elapsed/1000)
- document.querySelector('h1').textContent=s.code||[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')
- el('primary').textContent={pair:'Connect with ZeitPal',start:'▶  Play',pause:'Pause',resume:'▶  Resume'}[next]
+ document.querySelector('h1').textContent=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')
+ el('primary').textContent={login:'Sign in & start tracking',start:'▶  Play',pause:'Pause',resume:'▶  Resume'}[next]
  el('primary').disabled=s.failed||s.busy||(!active&&s.pending>0)
  el('primary').onclick=()=>update(next)
  el('stop').hidden=!active
  el('disconnect').hidden=!s.ready||active||s.pending>0||s.busy
- el('message').textContent=s.message||(s.code?'Waiting for browser approval…':s.pending?'Syncing saved time…':s.busy?'Connecting…':s.ready?'Connected · saves every minute':'Sign in through your browser')
+ el('message').textContent=s.message||(s.pending?'Syncing saved time…':s.busy?'Connecting…':s.ready?'Connected · saves every minute':'Use your ZeitPal account in the browser.')
  }catch{el('message').textContent='Could not reach the desktop service.'}
 }
 for(const id of ['web','stop','disconnect'])el(id).onclick=()=>update(id)

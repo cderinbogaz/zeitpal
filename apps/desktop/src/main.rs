@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod login;
 mod platform;
 mod storage;
 use platform::Observation;
@@ -32,6 +33,10 @@ struct Data {
     parts: Vec<Value>,
     queue: VecDeque<Value>,
     pending_start: String,
+    #[serde(default)]
+    organization: String,
+    #[serde(default)]
+    restart: bool,
 }
 impl Data {
     fn sample(&mut self, t: u64, mut next: &str, observe: impl FnOnce() -> Observation) {
@@ -106,7 +111,7 @@ struct App {
     store: storage::Store,
     d: Data,
     message: String,
-    code: String,
+    verifier: String,
     secret: String,
     task: String,
     attempt: u64,
@@ -126,15 +131,16 @@ impl App {
 }
 type Shared = Mutex<App>;
 #[tauri::command]
-fn control(action: String, app: tauri::State<Shared>) -> Value {
+fn control(action: String, handle: tauri::AppHandle, app: tauri::State<Shared>) -> Value {
     let mut a = app.lock().unwrap();
     if !a.failed {
         let ready = !a.d.access.is_empty();
         let stopped = a.d.state.is_empty() || a.d.state == "stopped";
         match action.as_str() {
-            "pair" if !ready && a.task.is_empty() => {
-                a.task = "pair".into();
-                a.attempt = 0
+            "login" if !ready && a.task.is_empty() => {
+                a.task = "browser".into();
+                a.message = "Finish signing in through your browser…".into();
+                login::begin(handle)
             }
             "start" if ready && stopped && a.d.queue.is_empty() && a.task.is_empty() => {
                 if a.d.pending_start.is_empty() {
@@ -145,6 +151,7 @@ fn control(action: String, app: tauri::State<Shared>) -> Value {
                 a.persist()
             }
             "pause" if a.d.state == "running" => {
+                a.d.restart = false;
                 a.d.sample(now(), "paused", || Observation::Unknown);
                 a.persist()
             }
@@ -154,7 +161,10 @@ fn control(action: String, app: tauri::State<Shared>) -> Value {
                 a.d.sample(now(), "running", || Observation::Unknown);
                 a.persist()
             }
-            "stop" => a.stop(),
+            "stop" => {
+                a.d.restart = false;
+                a.stop()
+            }
             "disconnect" if ready && stopped && a.d.queue.is_empty() => {
                 a.task = "revoke".into();
                 a.attempt = 0
@@ -165,14 +175,25 @@ fn control(action: String, app: tauri::State<Shared>) -> Value {
             _ => {}
         }
     }
-    json!({"ready":!a.d.access.is_empty(),"code":a.code,"message":a.message,"state":if a.failed{"halted"}else{&a.d.state},"elapsed":a.d.elapsed,"pending":a.d.queue.len(),"busy":!a.task.is_empty(),"failed":a.failed})
+    json!({"ready":!a.d.access.is_empty(),"organization":a.d.organization,"message":a.message,"state":if a.failed{"halted"}else{&a.d.state},"elapsed":a.d.elapsed,"pending":a.d.queue.len(),"busy":!a.task.is_empty(),"failed":a.failed})
 }
 fn sync(client: &reqwest::blocking::Client, shared: &Shared) {
     let (action, body, key) = {
         let mut a = shared.lock().unwrap();
         let t = now();
-        if a.failed || t < a.attempt {
+        if a.failed || a.task == "browser" || t < a.attempt {
             return;
+        }
+        if a.d.restart
+            && a.task.is_empty()
+            && a.d.queue.is_empty()
+            && a.d.state == "stopped"
+            && !a.d.access.is_empty()
+        {
+            a.d.restart = false;
+            a.task = "sessions".into();
+            a.d.pending_start = uuid::Uuid::new_v4().to_string();
+            a.persist();
         }
         let op = if !a.d.access.is_empty() && t.saturating_sub(a.d.authorized) > 720000 {
             "refresh"
@@ -185,7 +206,7 @@ fn sync(client: &reqwest::blocking::Client, shared: &Shared) {
         }
         .to_string();
         let body = match op.as_str() {
-            "pair" => json!({"platform":std::env::consts::OS}),
+            "token" => json!({"verifier":a.verifier}),
             "sessions" => json!({"id":a.d.pending_start}),
             "events" => a.d.queue[0].clone(),
             _ => json!({}),
@@ -240,12 +261,13 @@ fn sync(client: &reqwest::blocking::Client, shared: &Shared) {
             .unwrap_or("Reconnect in ZeitPal")
             .to_string();
         a.task.clear();
-        a.code.clear();
+        a.verifier.clear();
         a.secret.clear();
         if action == "refresh" || status == 403 {
             a.d = Data::default()
         } else if action == "events" {
             a.d.state = "stopped".into();
+            a.d.restart = false;
             a.d.queue.clear();
             a.d.parts.clear();
             a.message.push_str(" · upload rejected. Check report.")
@@ -261,24 +283,17 @@ fn sync(client: &reqwest::blocking::Client, shared: &Shared) {
     }
     a.attempt = 0;
     match action.as_str() {
-        "pair" => {
-            a.code = v["code"].as_str().unwrap().into();
-            a.secret = v["secret"].as_str().unwrap().into();
-            a.task = "token".into();
-            a.attempt = now() + 5000;
-            let _ = open::that(format!("{SITE}/home/activity"));
-        }
-        "token" if v["pending"] == true => {
-            a.task = "token".into();
-            a.attempt = now() + 5000;
-            return;
-        }
         "token" | "refresh" => {
-            a.code.clear();
+            a.verifier.clear();
             a.secret.clear();
             a.d.access = v["access"].as_str().unwrap().into();
             a.d.refresh = v["refresh"].as_str().unwrap().into();
-            a.d.authorized = now()
+            a.d.authorized = now();
+            if action == "token" {
+                a.d.organization = v["organization"].as_str().unwrap_or("ZeitPal").to_owned();
+                a.d.pending_start = uuid::Uuid::new_v4().to_string();
+                a.task = "sessions".into();
+            }
         }
         "sessions" => {
             a.d.id = std::mem::take(&mut a.d.pending_start);
@@ -307,7 +322,7 @@ fn main() {
                 store,
                 d,
                 message: String::new(),
-                code: String::new(),
+                verifier: String::new(),
                 secret: String::new(),
                 task: String::new(),
                 attempt: 0,
@@ -366,7 +381,10 @@ fn main() {
         .expect("Unable to launch ZeitPal")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
-                app.state::<Shared>().lock().unwrap().stop()
+                let state = app.state::<Shared>();
+                let mut a = state.lock().unwrap();
+                a.d.restart = a.d.state == "running" && !a.d.organization.is_empty();
+                a.stop()
             }
         });
 }

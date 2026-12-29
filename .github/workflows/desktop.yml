@@ -2,7 +2,7 @@ name: Windows desktop pilot
 on:
   workflow_dispatch:
   push:
-    branches: [main, desktop-activity]
+    branches: [main, desktop-activity, managed-enrollment]
     paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
 permissions:
   contents: read

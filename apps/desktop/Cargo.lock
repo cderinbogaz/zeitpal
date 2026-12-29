@@ -4792,7 +4792,7 @@ dependencies = [
 
 [[package]]
 name = "zeitpal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "core-foundation 0.10.1",
@@ -4804,6 +4804,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "uuid",
