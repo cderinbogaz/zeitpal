@@ -121,7 +121,11 @@ impl Status {
             && !(mode == Mode::Paused && now().saturating_sub(a.d.authorized) >= 28800000);
         Self {
             mode,
-            label: label.into(),
+            label: if mode == Mode::Recording && a.d.files() && crate::document::trusted() {
+                "Recording · design filenames".into()
+            } else {
+                label.into()
+            },
             timer,
             sync,
             action,

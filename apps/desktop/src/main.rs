@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod document;
 mod login;
 mod platform;
 mod storage;
@@ -22,6 +23,8 @@ fn now() -> u64 {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Data {
+    #[serde(skip)]
+    files_until: u64,
     access: String,
     refresh: String,
     authorized: u64,
@@ -40,6 +43,13 @@ struct Data {
     restart: bool,
 }
 impl Data {
+    fn files(&self) -> bool {
+        now() < self.files_until
+    }
+    fn capture(&mut self, next: &str) {
+        let files = self.files();
+        self.sample(now(), next, || platform::observe(files))
+    }
     fn sample(&mut self, t: u64, mut next: &str, observe: impl FnOnce() -> Observation) {
         if self.state != "running" && self.state != "paused" {
             return;
@@ -62,7 +72,7 @@ impl Data {
                 }
                 Observation::Idle => json!({"kind":"idle"}),
                 Observation::Unknown => json!({"kind":"unknown"}),
-                Observation::App(name) => {
+                Observation::App(name, file) => {
                     let clean: String = name
                         .chars()
                         .filter(|c| c.is_alphanumeric() || "_.()+ -".contains(*c))
@@ -71,7 +81,11 @@ impl Data {
                     if clean.trim().is_empty() {
                         json!({"kind":"unknown"})
                     } else {
-                        json!({"kind":"app","app":clean})
+                        let mut value = json!({"kind":"app","app":clean});
+                        if let Some(file) = file {
+                            value["file"] = json!(file)
+                        }
+                        value
                     }
                 }
             }
@@ -83,6 +97,7 @@ impl Data {
             if let Some(prev) = self.parts.last_mut().filter(|v| {
                 v["kind"] == part["kind"]
                     && v["app"] == part["app"]
+                    && v["file"] == part["file"]
                     && v["ms"].as_u64().unwrap() + ms <= 86400000
             }) {
                 prev["ms"] = json!(prev["ms"].as_u64().unwrap() + ms);
@@ -126,7 +141,7 @@ impl App {
         }
     }
     fn stop(&mut self) {
-        self.d.sample(now(), "stopped", platform::observe);
+        self.d.capture("stopped");
         self.persist()
     }
 }
@@ -153,7 +168,7 @@ fn control(action: String, handle: tauri::AppHandle, app: tauri::State<Shared>) 
             }
             "pause" if a.d.state == "running" => {
                 a.d.restart = false;
-                a.d.sample(now(), "paused", platform::observe);
+                a.d.capture("paused");
                 a.persist()
             }
             "resume"
@@ -177,13 +192,19 @@ fn control(action: String, handle: tauri::AppHandle, app: tauri::State<Shared>) 
                 }
                 return json!({});
             }
+            #[cfg(target_os = "macos")]
+            "permission" if a.d.files() => {
+                let _ = open::that(
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                );
+            }
             "web" => {
                 let _ = open::that(format!("{SITE}/home/activity"));
             }
             _ => {}
         }
     }
-    json!({"ready":!a.d.access.is_empty(),"organization":a.d.organization,"message":a.message,"state":if a.failed{"halted"}else{&a.d.state},"elapsed":a.d.elapsed,"pending":a.d.queue.len(),"busy":!a.task.is_empty(),"failed":a.failed})
+    json!({"files":a.d.files(),"accessibility":a.d.files() && !document::trusted(),"ready":!a.d.access.is_empty(),"organization":a.d.organization,"message":a.message,"state":if a.failed{"halted"}else{&a.d.state},"elapsed":a.d.elapsed,"pending":a.d.queue.len(),"busy":!a.task.is_empty(),"failed":a.failed})
 }
 fn sync(client: &reqwest::blocking::Client, shared: &Shared) {
     let (action, body, key) = {
@@ -290,6 +311,10 @@ fn sync(client: &reqwest::blocking::Client, shared: &Shared) {
         a.task.clear()
     }
     a.attempt = 0;
+    if matches!(action.as_str(), "sessions" | "events") {
+        // Expire quickly if the workspace disables collection or the client goes offline.
+        a.d.files_until = if v["files"] == true { now() + 30000 } else { 0 };
+    }
     match action.as_str() {
         "token" | "refresh" => {
             a.verifier.clear();
@@ -358,7 +383,7 @@ fn main() {
                         && now().abs_diff(a.d.last) >= 5000
                         && matches!(a.d.state.as_str(), "running" | "paused")
                     {
-                        a.d.sample(now(), "", platform::observe);
+                        a.d.capture("");
                         a.persist();
                     }
                     tray::Status::from_app(&a)
@@ -393,8 +418,8 @@ mod tests {
             state: "running".into(),
             ..Data::default()
         };
-        d.sample(5000, "", || Observation::App("AutoCAD".into()));
-        d.sample(10000, "paused", || Observation::App("AutoCAD".into()));
+        d.sample(5000, "", || Observation::App("AutoCAD".into(), None));
+        d.sample(10000, "paused", || Observation::App("AutoCAD".into(), None));
         d.sample(15000, "running", || panic!());
         d.sample(20000, "", || Observation::Locked);
         assert_eq!(d.state, "paused");
@@ -411,17 +436,45 @@ mod tests {
             state: "running".into(),
             ..Data::default()
         };
-        d.sample(5000, "", || Observation::App("Design".into()));
+        d.sample(5000, "", || Observation::App("Design".into(), None));
         assert!(d.queue.is_empty());
-        d.sample(10000, "", || Observation::App("Design".into()));
+        d.sample(10000, "", || Observation::App("Design".into(), None));
         assert_eq!(d.queue[0]["state"], "running");
-        d.sample(10700, "stopped", || Observation::App("Browser".into()));
+        d.sample(10700, "stopped", || {
+            Observation::App("Browser".into(), None)
+        });
         assert_eq!(d.queue[1]["parts"][0]["ms"], 700);
         assert_eq!(d.queue[1]["state"], "stopped");
         assert_eq!(d.elapsed, 10700);
     }
     #[test]
+    fn switching_drawings_preserves_each_interval() {
+        let mut d = Data {
+            state: "running".into(),
+            ..Data::default()
+        };
+        d.sample(5000, "", || {
+            Observation::App("AutoCAD".into(), Some("a.dwg".into()))
+        });
+        d.sample(10000, "stopped", || {
+            Observation::App("AutoCAD".into(), Some("b.dwg".into()))
+        });
+        assert_eq!(d.queue[0]["parts"][0]["file"], "a.dwg");
+        assert_eq!(d.queue[0]["parts"][1]["file"], "b.dwg");
+        assert_eq!(d.elapsed, 10000);
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires the synthetic Blender fixture"]
+    fn blender_fixture() {
+        let pid = std::env::var("ZP_BLENDER_PID").unwrap().parse().unwrap();
+        assert_eq!(
+            document::focused("Blender", pid).as_deref(),
+            Some("ZP42 Courtyard.blend")
+        );
+    }
+    #[test]
     fn native_smoke() {
-        let _ = platform::observe();
+        let _ = platform::observe(false);
     }
 }
