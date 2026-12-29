@@ -142,6 +142,33 @@ async function tests() {
     },
   );
   await assert.rejects(web('report', { member: 'b' }));
+  // A single batch spanning local midnight and the spring-forward day.
+  await web('settings', { enabled: true, timezone: 'Europe/Berlin' });
+  const spring = Date.parse('2026-03-28T22:30:00Z');
+  const hour = 3600000;
+  sql
+    .prepare(
+      "INSERT INTO work_sessions VALUES('dst','a','test',?,?,'stopped',1,null)",
+    )
+    .run(spring, spring + 24 * hour);
+  sql
+    .prepare("INSERT INTO work_events VALUES('dst',1,?,?,?)")
+    .run(
+      spring,
+      spring + 24 * hour,
+      JSON.stringify({ parts: [{ kind: 'idle', ms: 24 * hour }] }),
+    );
+  for (const [date, hours] of [
+    ['2026-03-28', 0.5],
+    ['2026-03-29', 23],
+    ['2026-03-30', 0.5],
+  ] as const) {
+    const result = (await web('team', { date })) as {
+      totals: { a: { idle: number } };
+    };
+    assert.equal(result.totals.a.idle, hours * hour);
+  }
+  console.log('Midnight and daylight-saving split passed');
   await web('settings', { enabled: true, timezone: 'Asia/Tokyo' });
   await assert.rejects(web('team', { org: 'b', date: '2026-01-01' }));
   sql.exec("UPDATE organization_members SET role='employee' WHERE id='a'");
@@ -151,7 +178,7 @@ async function tests() {
   await web('allow', { enabled: false });
   await assert.rejects(call('current', {}, access));
   const { cleanup } = await import('../activity-cleanup.mjs');
-  await cleanup(db, start + 32 * 86400000);
+  await cleanup(db, start + 132 * 86400000);
   assert.equal(sql.prepare('select 1 from work_events').get(), undefined);
   assert.equal(sql.prepare('select 1 from work_sessions').get(), undefined);
   console.log(

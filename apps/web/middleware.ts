@@ -102,7 +102,8 @@ function handleLocaleRouting(
       const url = request.nextUrl.clone();
       url.pathname = '/';
 
-      const rewriteResponse = NextResponse.rewrite(url);
+      request.cookies.set(LOCALE_COOKIE, locale);
+      const rewriteResponse = NextResponse.rewrite(url, { request: { headers: request.headers } });
       rewriteResponse.cookies.set(LOCALE_COOKIE, locale, {
         path: '/',
         maxAge: 60 * 60 * 24 * 365, // 1 year
@@ -121,7 +122,8 @@ function handleLocaleRouting(
       const url = request.nextUrl.clone();
       url.pathname = `/${canonicalSlug}`;
 
-      const rewriteResponse = NextResponse.rewrite(url);
+      request.cookies.set(LOCALE_COOKIE, locale);
+      const rewriteResponse = NextResponse.rewrite(url, { request: { headers: request.headers } });
       rewriteResponse.cookies.set(LOCALE_COOKIE, locale, {
         path: '/',
         maxAge: 60 * 60 * 24 * 365, // 1 year
@@ -150,7 +152,8 @@ function handleLocaleRouting(
 }
 
 export async function middleware(request: NextRequest) {
-  const response = NextResponse.next();
+  if (request.nextUrl.pathname === '/') request.cookies.set(LOCALE_COOKIE, DEFAULT_LOCALE);
+  const response = NextResponse.next({ request: { headers: request.headers } });
 
   // set a unique request ID for each request
   // this helps us log and trace requests
@@ -161,6 +164,9 @@ export async function middleware(request: NextRequest) {
   if (localeResponse) {
     return localeResponse;
   }
+
+  // Device endpoints reject cookies and browser origins. Web approval stays protected.
+  if (request.method === 'POST' && /^\/api\/desktop\/(pair|token|refresh|sessions|events|current|revoke)$/.test(request.nextUrl.pathname)) return response;
 
   // apply CSRF protection for mutating requests
   const csrfResponse = await withCsrfMiddleware(request, response);
@@ -266,7 +272,7 @@ function getPatterns() {
         // If user is not logged in, redirect to sign in page.
         if (!token) {
           const signIn = pathsConfig.auth.signIn;
-          const redirectPath = `${signIn}?next=${next}`;
+          const redirectPath = req.nextUrl.pathname === "/home/activity" ? `${signIn}?callbackUrl=/home/activity` : `${signIn}?next=${next}`;
 
           return NextResponse.redirect(new URL(redirectPath, origin).href);
         }
