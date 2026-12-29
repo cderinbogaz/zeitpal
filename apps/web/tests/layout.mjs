@@ -22,22 +22,27 @@ try {
         name: 'Test member',
       },
     });
-    await page
-      .context()
-      .addCookies([
-        {
-          name,
-          value,
-          domain: 'localhost',
-          path: '/',
-          secure: name.startsWith('__'),
-        },
-      ]);
+    await page.context().addCookies([
+      {
+        name,
+        value,
+        domain: 'localhost',
+        path: '/',
+        secure: name.startsWith('__'),
+      },
+    ]);
   }
   for (const path of ['/', '/de', '/es', '/home/activity']) {
     await page.goto(base + path, { waitUntil: 'domcontentloaded' });
     const target = path === '/home/activity' ? 'details summary' : '#activity';
     await page.locator(target).first().waitFor({ timeout: 7000 });
+    if (path !== '/home/activity')
+      await page.locator('a[href="#downloads"]').first().click();
+    for (const extension of ['.zip', '.exe']) {
+      await page
+        .locator('a[href*="desktop-v0.1.0/"][href$="' + extension + '"]')
+        .waitFor();
+    }
     for (const width of [375, 1366]) {
       await page.setViewportSize({ width, height: 850 });
       const element = page.locator(target).first();

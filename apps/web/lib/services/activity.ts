@@ -1,6 +1,8 @@
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import { z } from 'zod';
 
+import { defaults, digestSchema } from './digest-model';
+
 export class Problem extends Error {
   constructor(
     public status: number,
@@ -34,9 +36,9 @@ JOIN activity_members p ON p.member=m.id`;
 export function service(db: CloudflareEnv['DB'], now = Date.now()) {
   const q = (sql: string, ...params: unknown[]) =>
     db.prepare(sql).bind(...params);
-  const one = <T>(sql: string, ...params: unknown[]): Promise<T|null> =>
+  const one = <T>(sql: string, ...params: unknown[]): Promise<T | null> =>
     q(sql, ...params).first();
-  const rows = async <T>(sql: string, ...params: unknown[]):Promise<T[]> =>
+  const rows = async <T>(sql: string, ...params: unknown[]): Promise<T[]> =>
     (await q(sql, ...params).all()).results;
   const credentials = async () => {
     const access = token(),
@@ -172,6 +174,7 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
     const body = z
       .object({
         action: z.string(),
+        digest: digestSchema.optional(),
         org: z.string().optional(),
         member: z.string().optional(),
         device: z.string().optional(),
@@ -206,6 +209,56 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         'activity.' + verb,
         target,
       );
+    if (action === 'emailPreferences') {
+      const prefs = await one<{
+        owner: string;
+        digest: string | null;
+        name: string;
+      }>(
+        `SELECT w.owner,w.digest,COALESCE(u.name,u.email) name FROM workspace_preferences w LEFT JOIN organization_members m ON m.id=w.owner AND m.organization_id=w.org AND m.status='active' AND m.role='admin' LEFT JOIN users u ON u.id=m.user_id WHERE w.org=?`,
+        me.org,
+      );
+      const config = prefs?.digest
+        ? digestSchema.parse(JSON.parse(prefs.digest))
+        : { ...defaults, personal: false, team: false };
+      const optedOut = !!(await one(
+        'SELECT member FROM digest_optouts WHERE member=?',
+        me.id,
+      ));
+      return {
+        config,
+        owner: admin ? prefs?.name : undefined,
+        canEdit: admin && prefs?.owner === me.id,
+        optedOut,
+      };
+    }
+    if (action === 'personalEmail') {
+      check(me.enabled && me.allowed && enabled !== undefined, 403);
+      await q(
+        enabled
+          ? 'DELETE FROM digest_optouts WHERE member=?'
+          : 'INSERT OR IGNORE INTO digest_optouts VALUES(?)',
+        me.id,
+      ).run();
+      return { ok: true };
+    }
+    if (action === 'saveEmail') {
+      check(admin && me.enabled && body.digest, 403);
+      const result = await q(
+        'UPDATE workspace_preferences SET digest=?,changed=? WHERE org=? AND owner=?',
+        JSON.stringify(body.digest),
+        now,
+        me.org,
+        me.id,
+      ).run();
+      check(
+        result.meta.changes,
+        403,
+        'Only the workspace owner can edit emails',
+      );
+      await audit('edit_email', me.org).run();
+      return { ok: true };
+    }
     if (action === 'settings') {
       check(admin, 403);
       check(
@@ -224,6 +277,33 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         ),
         audit(enabled ? 'enable' : 'disable', me.org),
       ];
+      ops.push(
+        q(
+          "INSERT OR IGNORE INTO workspace_preferences(org,owner,mode,changed) SELECT ?,?, 'both',? WHERE (SELECT COUNT(*) FROM organization_members WHERE organization_id=? AND role='admin' AND status='active')=1",
+          me.org,
+          me.id,
+          now,
+          me.org,
+        ),
+      );
+      if (!enabled)
+        ops.push(
+          q(
+            "UPDATE workspace_preferences SET digest=NULL,mode='leave',changed=? WHERE org=?",
+            now,
+            me.org,
+          ),
+        );
+      if (enabled && !me.enabled)
+        ops.push(
+          q(
+            "UPDATE workspace_preferences SET mode='both',digest=?,changed=? WHERE org=? AND owner=?",
+            JSON.stringify(defaults),
+            now,
+            me.org,
+            me.id,
+          ),
+        );
       if (!enabled)
         for (const sql of [
           "UPDATE work_sessions SET state='stopped',reason='disabled' WHERE state!='stopped' AND",
@@ -472,5 +552,5 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
     }
     return { totals };
   }
-  return { desktop, web };
+  return { desktop, web, report };
 }

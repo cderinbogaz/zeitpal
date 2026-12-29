@@ -2,6 +2,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
+import {defaults} from '~/lib/services/digest-model';
 import { auth } from '~/lib/auth/auth';
 import { badRequest, created, unauthorized } from '~/lib/api/responses';
 import { sendMemberInvitationEmail } from '~/lib/emails';
@@ -10,9 +11,12 @@ import { getSiteUrl } from '~/lib/services/email.service';
 type TableInfoRow = { name: string };
 
 const onboardingCompleteSchema = z.object({
+  mode:z.enum(['activity','leave','both']).default('leave'),
+  personal:z.boolean().default(true),teamReport:z.boolean().default(true),
+  hour:z.number().int().min(0).max(23).default(18),
   // Profile
   displayName: z.string().min(1).optional(),
-  timezone: z.string().optional(),
+  timezone: z.string().refine(zone=>{try{new Intl.DateTimeFormat('en',{timeZone:zone});return true}catch{return false}}).optional(),
   locale: z.enum(['en', 'de']).optional(),
 
   // Organization
@@ -64,6 +68,8 @@ export async function POST(request: NextRequest) {
     const userEmail = session.user.email?.trim();
     const { env, ctx } = getCloudflareContext();
     const db = env.DB;
+    const existing=await db.prepare("SELECT id FROM organization_members WHERE user_id=? AND status='active' LIMIT 1").bind(userId).first();
+    if(existing)return badRequest('Your workspace already exists. Open the dashboard.');
     const userTableInfo = await db.prepare('PRAGMA table_info(users)').all<TableInfoRow>();
     const accountTableInfo = await db.prepare('PRAGMA table_info(accounts)').all<TableInfoRow>();
     const sessionTableInfo = await db.prepare('PRAGMA table_info(sessions)').all<TableInfoRow>();
@@ -295,6 +301,13 @@ export async function POST(request: NextRequest) {
         .bind(memberId, orgId, userId, 'admin', 'active', now, now, now)
     );
 
+    const activity=data.mode!=='leave'
+    const digest=activity?JSON.stringify({...defaults,personal:data.personal,team:data.teamReport,hour:data.hour}):null
+    statements.push(db.prepare('INSERT INTO workspace_preferences(org,owner,mode,digest,changed) VALUES(?,?,?,?,?)').bind(orgId,memberId,data.mode,digest,Date.now()))
+    if(activity){
+      statements.push(db.prepare('INSERT INTO activity_settings(org,enabled,timezone) VALUES(?,1,?)').bind(orgId,timezone))
+      statements.push(db.prepare('INSERT INTO activity_members(member) VALUES(?)').bind(memberId))
+    }
     // 4. Create initial leave balances for the user
     const currentYear = new Date().getFullYear();
 

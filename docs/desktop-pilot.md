@@ -32,3 +32,15 @@ pnpm exec wrangler dev --local --port 8794 --persist-to "$store" --var AUTH_SECR
 In a second shell in apps/web run `node tests/preview.mjs` then `node tests/layout.mjs` with Chrome installed.
 
 From apps/desktop run `cargo test --locked` and `pnpm dlx @tauri-apps/cli@2 build --bundles app` on macOS. GitHub Actions builds an unsigned Windows NSIS pilot installer with a SHA-256 checksum. Do not distribute unsigned builds to employees. Validate signing, installer/uninstaller, offline recovery, lock, sleep, multi-monitor focus, app aliases, browser login and the report on a test Windows PC before rollout.
+
+## First login and daily email
+
+A new owner chooses leave, app activity or both. Invitees follow the invitation flow. The activity option enables only the creator at setup. Tracking still requires a paired computer and Play. Existing workspaces keep their current tracking state and begin with emails off. The migration assigns ownership from the creation audit or a sole active admin. No team message is sent if the owner is absent or no longer an active admin.
+
+Get the pilot installers on the homepage under Downloads or inside App activity. The Mac ZIP is for Apple silicon. Unzip it and move ZeitPal to Applications. The Windows executable is for x64. Check the SHA-256 manifest and review the signing limitations above before installing.
+
+On App activity, expand **Daily email reports**. The owner can toggle personal and team delivery separately, choose a whole hour in the workspace timezone, edit the subject and introduction, and preview either audience. Personal messages are opt-out. The owner can receive both a personal and a team message. Only enabled, active members appear. Configure focus apps by their exact displayed names, separated by commas. Matching ignores case. Set a target from 1 to 100 percent or use zero to turn off comparisons. An hour of named foreground time is required. A below-target flag is a prompt for context, never an assessment of performance.
+
+Cloudflare checks for due messages every 15 minutes. Reports reflect the local day through the send time. Later uploads remain visible on the web. Each organization, date, recipient and audience has one delivery record. Failed deliveries can retry up to three attempts during that local day. A provider timeout after acceptance may cause a duplicate. Delivery records expire after 30 days. To stop sending, turn both recipient options off. Disabling tracking also clears the schedule.
+
+Run `pnpm exec tsx tests/digest.ts` from apps/web for isolated delivery tests. The deliberate mock rejection tests retry handling. With the local preview running as above, run `node tests/onboarding.mjs` to walk all three setup paths using fresh local identities. Never use the fixture secret or test identities in production.

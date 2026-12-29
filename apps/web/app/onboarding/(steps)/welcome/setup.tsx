@@ -1,0 +1,328 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+import { ArrowRight, CalendarDays, Check, Monitor } from 'lucide-react';
+
+import { Button } from '@kit/ui/button';
+
+import { COUNTRIES, type CountryCode, REGIONS_BY_COUNTRY } from '~/lib/types';
+import { apiFetch } from '~/lib/utils/csrf';
+
+const field =
+  'mt-1.5 block w-full rounded-lg border bg-background p-3 text-base font-normal';
+const options = [
+  {
+    key: 'leave',
+    label: 'Leave & holidays',
+    icon: CalendarDays,
+    detail:
+      'Plan time off, approve requests and see who’s away on a shared calendar.',
+  },
+  {
+    key: 'activity',
+    label: 'App time & daily reports',
+    icon: Monitor,
+    detail:
+      'Employees start and stop a desktop timer. See time by app and idle time separately.',
+  },
+] as const;
+
+export function Setup({ name, email }: { name: string; email: string }) {
+  const [step, setStep] = useState(1);
+  const [choice, setChoice] = useState({ activity: false, leave: false });
+  const [company, setCompany] = useState('');
+  const [zone, setZone] = useState('UTC');
+  const [country, setCountry] = useState('');
+  const [region, setRegion] = useState('');
+  const regions = REGIONS_BY_COUNTRY[country as CountryCode] || [];
+  const [days, setDays] = useState('25');
+  const [personal, setPersonal] = useState(true);
+  const [team, setTeam] = useState(true);
+  const [hour, setHour] = useState(18);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [zones, setZones] = useState(['UTC']);
+  useEffect(() => {
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    setZone(local);
+    setZones([
+      ...new Set([local, 'UTC', ...Intl.supportedValuesOf('timeZone')]),
+    ]);
+  }, []);
+  const { leave, activity } = choice;
+  async function finish() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const slug =
+        (company
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 42) || 'workspace') +
+        '-' +
+        crypto.randomUUID().slice(0, 8);
+      const result = await apiFetch('/api/onboarding/complete', {
+        method: 'POST',
+        body: JSON.stringify({
+          organizationName: company.trim(),
+          organizationSlug: slug,
+          timezone: zone,
+          country: leave ? country : 'OTHER',
+          region: leave && region ? region : null,
+          defaultVacationDays: leave ? Number(days) : 30,
+          mode: activity ? (leave ? 'both' : 'activity') : 'leave',
+          personal,
+          teamReport: team,
+          hour,
+        }),
+      });
+      if (result.error) throw new Error(result.error);
+      window.location.replace(activity ? '/home/activity?welcome=1' : '/home?welcome=1');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Could not save. Try again.',
+      );
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="bg-muted/40 min-h-screen px-4 py-10 sm:py-16">
+      <div className="mx-auto max-w-xl">
+        <div className="mb-6 flex items-center justify-between">
+          <strong className="text-xl tracking-tight">ZeitPal</strong>
+          <span className="text-muted-foreground text-sm">
+            Step {step} of 2
+          </span>
+        </div>
+        <div className="bg-background rounded-2xl border p-6 shadow-sm sm:p-9">
+          <div className="mb-7 flex gap-2" aria-hidden>
+            {[1, 2].map((n) => (
+              <div
+                key={n}
+                className={
+                  'h-1 flex-1 rounded-full ' +
+                  (step >= n ? 'bg-teal-600' : 'bg-muted')
+                }
+              />
+            ))}
+          </div>
+          {step === 1 ? (
+            <div className="space-y-5">
+              <p className="text-muted-foreground break-words">
+                Welcome{name ? ', ' + name.split(' ')[0] : ''}
+              </p>
+              <h1 className="text-3xl font-semibold tracking-tight">
+                What would you like to track?
+              </h1>
+              <p>Choose one or both. You can set up more features later.</p>
+              {options.map(({ key, label, detail, icon: Icon }) => (
+                <button
+                  type="button"
+                  aria-pressed={choice[key]}
+                  key={key}
+                  className={
+                    'flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-colors ' +
+                    (choice[key]
+                      ? 'border-teal-600 bg-teal-500/10 ring-1 ring-teal-600'
+                      : 'hover:bg-muted')
+                  }
+                  onClick={() => setChoice({ ...choice, [key]: !choice[key] })}
+                >
+                  <Icon className="mt-1 size-5 shrink-0 text-teal-600" />
+                  <span className="min-w-0 flex-1">
+                    <strong>{label}</strong>
+                    <span className="text-muted-foreground mt-1 block text-sm leading-relaxed">
+                      {detail}
+                    </span>
+                  </span>
+                  <span
+                    className={
+                      'flex size-5 shrink-0 items-center justify-center rounded border ' +
+                      (choice[key] ? 'bg-teal-700 text-white' : '')
+                    }
+                  >
+                    {choice[key] && <Check className="size-4" />}
+                  </span>
+                </button>
+              ))}
+              <Button
+                className="w-full"
+                size="lg"
+                disabled={!activity && !leave}
+                onClick={() => setStep(2)}
+              >
+                Continue <ArrowRight className="ml-2 size-4" />
+              </Button>
+              <p className="text-muted-foreground text-sm">
+                Joining an existing team? Open your invitation link instead of
+                creating a workspace.
+              </p>
+            </div>
+          ) : (
+            <form
+              className="space-y-5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void finish();
+              }}
+            >
+              <h1 className="text-2xl font-semibold">Set up your workspace</h1>
+              <p className="text-muted-foreground text-sm break-words">
+                You’ll be the owner · {email}
+              </p>
+              <label className="block font-medium">
+                Company or team name
+                <input
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  className={field}
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  placeholder="Studio North"
+                />
+              </label>
+              <label className="block font-medium">
+                Workspace time zone
+                <select
+                  className={field}
+                  value={zone}
+                  onChange={(e) => setZone(e.target.value)}
+                >
+                  {zones.map((z) => (
+                    <option key={z}>{z}</option>
+                  ))}
+                </select>
+              </label>
+              {leave && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label>
+                    Holiday calendar
+                    <select
+                      required
+                      className={field}
+                      value={country}
+                      onChange={(e) => {
+                        setCountry(e.target.value);
+                        setRegion('');
+                      }}
+                    >
+                      <option value="">Choose country</option>
+                      {COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.nameEn}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {regions.length > 0 && (
+                    <label>
+                      State or region
+                      <select
+                        required
+                        className={field}
+                        value={region}
+                        onChange={(e) => setRegion(e.target.value)}
+                      >
+                        <option value="">Choose region</option>
+                        {regions.map((r) => (
+                          <option key={r.code} value={r.code}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label>
+                    Annual leave days
+                    <input
+                      className={field}
+                      required
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={days}
+                      onChange={(e) => setDays(e.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
+              {activity && (
+                <fieldset className="bg-muted/60 space-y-3 rounded-xl p-4 text-sm">
+                  <legend className="px-1 text-base font-semibold">
+                    Who gets a daily email?
+                  </legend>
+                  <label className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={personal}
+                      onChange={(e) => setPersonal(e.target.checked)}
+                    />
+                    Each enabled member gets their own app breakdown
+                  </label>
+                  <label className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={team}
+                      onChange={(e) => setTeam(e.target.checked)}
+                    />
+                    I get the team report as owner
+                  </label>
+                  {(personal || team) && (
+                    <label className="block">
+                      Send daily at local time
+                      <select
+                        className={field}
+                        value={hour}
+                        onChange={(e) => setHour(Number(e.target.value))}
+                      >
+                        {Array.from({ length: 24 }, (_, i) => (
+                          <option value={i} key={i}>
+                            {String(i).padStart(2, '0')}:00
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <p className="text-muted-foreground">
+                    Only your account is enabled to start. Choose employees and
+                    edit emails after setup. The timer runs only after someone
+                    presses Play. No screenshots or URLs.
+                  </p>
+                </fieldset>
+              )}
+              {error && (
+                <p role="alert" className="text-destructive">
+                  {error}{' '}
+                  <a className="underline" href="/home">
+                    Check dashboard
+                  </a>
+                </p>
+              )}
+              <div className="flex flex-wrap justify-between gap-3">
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setStep(1)}
+                >
+                  Back
+                </Button>
+                <Button
+                  disabled={busy || company.trim().length < 2}
+                  type="submit"
+                >
+                  {busy ? 'Creating…' : 'Create workspace'}
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

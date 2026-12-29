@@ -37,6 +37,7 @@
   "imprint": "Imprint",
 
   "desktop": {
+    "download": "Download the app",
     "badge": "Desktop pilot",
     "heading": "See where the day went",
     "body": "Press Play when work starts. Pause for breaks. At the end of the day, see time by application and idle time separately. Your team controls when the timer runs.",

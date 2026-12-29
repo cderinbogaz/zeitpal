@@ -857,6 +857,7 @@
   "footerDescription": "ZeitPal es la solución simple para la gestión de permisos y seguimiento de ausencias. Hecho en Alemania, cumple con GDPR.",
   "getStarted": "Comenzar",
   "desktop": {
+    "download": "Descargar la app",
     "badge": "Piloto de escritorio",
     "heading": "Descubre cómo se reparte la jornada",
     "body": "Inicia el contador al trabajar y páusalo para descansar. Al final del día, consulta el tiempo por aplicación y la inactividad por separado. Tu equipo controla el contador.",

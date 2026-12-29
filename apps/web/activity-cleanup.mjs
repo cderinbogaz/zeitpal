@@ -2,6 +2,7 @@
 export async function cleanup(db, now = Date.now()) {
   const before = now - 30 * 86400000;
   await db.batch([
+    db.prepare('DELETE FROM digest_deliveries WHERE updated<=?').bind(before),
     db.prepare('DELETE FROM device_pairings WHERE expires <= ?').bind(now),
     db
       .prepare(

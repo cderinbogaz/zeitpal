@@ -18,10 +18,11 @@ import {
   Server,
   Shield,
   Users,
-  PlayCircle,
+  Download,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import {DesktopDownloads} from '~/components/desktop-downloads'
 import { LocalizedLink } from '~/components/localized-link';
 
 import {
@@ -45,7 +46,7 @@ import {
 } from '@kit/ui/magicui';
 
 function Home() {
-  const { t } = useTranslation('marketing');
+  const { t,i18n } = useTranslation('marketing');
 
   const stats = [
     { value: '10,000+', label: t('stats.daysManaged') },
@@ -149,6 +150,7 @@ function Home() {
                   <div className="h-2 rounded-full bg-slate-100"><div className="h-full rounded-full bg-teal-600" style={{width:width+'%'}}/></div></div>)}
                 <div className="flex justify-between border-t pt-4 text-slate-600"><span>{t('desktop.idle')}</span><span>25m</span></div>
               </div>
+              <div id="downloads" className="min-w-0 scroll-mt-24 border-t border-white/20 pt-6 md:col-span-2"><DesktopDownloads language={i18n.language}/></div>
             </section>
           }
         />
@@ -366,12 +368,10 @@ function MainCallToActionButton() {
       </CtaButton>
 
       <CtaButton variant={'outline'}>
-        <LocalizedLink href={'/demo'}>
-          <span className={'flex items-center space-x-2'}>
-            <PlayCircle className="h-4 w-4" />
-            <span>{t('hero.ctaSecondary')}</span>
-          </span>
-        </LocalizedLink>
+        <a href="#downloads" className="flex items-center gap-2">
+          <Download className="size-4 shrink-0"/>
+          <span>{t('desktop.download')}</span>
+        </a>
       </CtaButton>
     </div>
   );

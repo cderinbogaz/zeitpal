@@ -857,6 +857,7 @@
   "footerDescription": "ZeitPal ist die einfache Lösung für Urlaubsverwaltung und Abwesenheitsverfolgung. Made in Germany, GDPR-konform.",
   "getStarted": "Jetzt starten",
   "desktop": {
+    "download": "App herunterladen",
     "badge": "Desktop-Pilot",
     "heading": "Der Arbeitstag im Überblick",
     "body": "Zum Arbeitsbeginn starten, bei Pausen anhalten. Am Abend sehen Sie die Zeit pro App und die inaktive Zeit getrennt. Das Team steuert den Timer selbst.",

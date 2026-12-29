@@ -58,4 +58,4 @@ AUTH_EMAIL_FROM = "ZeitPal <hello@mg.zeitpal.com>"
 # - MAILGUN_API_KEY
 
 [triggers]
-crons = ["17 2 * * *"]
+crons = ["17 2 * * *", "*/15 * * * *"]
