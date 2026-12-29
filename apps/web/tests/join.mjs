@@ -35,11 +35,8 @@ async function account(id) {
     permissions: ['clipboard-read', 'clipboard-write'],
   });
   page.setDefaultTimeout(14000);
-  // Keep analytics and other outside requests out of the loopback fixture.
-  await page.route('**/*', (route) =>
-    new URL(route.request().url()).origin === base
-      ? route.continue()
-      : route.abort(),
+  await page.route('https://www.googletagmanager.com/**', (route) =>
+    route.abort(),
   );
   page.on('pageerror', (e) => console.log('JS error', e.message.slice(0, 140)));
   if (id) await session(page, id);
@@ -157,6 +154,7 @@ try {
   await check(guest, 'welcome');
   await guest.goto(base + '/home');
   await guest.getByText('Plan your time off').waitFor();
+  await guest.waitForLoadState('networkidle');
   await guest.getByText('Open my dashboard').click();
   await guest.waitForURL(base + '/home');
   await guest.goto(url);
@@ -207,6 +205,7 @@ try {
   await check(assigned, 'assigned');
   await assigned.goto(base + '/home/activity');
   await assigned.getByText('Connect your work computer').waitFor();
+  await assigned.waitForLoadState('networkidle');
   await assigned.getByText('Open App activity').click();
   await assigned.waitForURL(base + '/home/activity?org=pilot');
   await assigned.goto(url);
