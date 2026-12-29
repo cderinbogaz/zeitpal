@@ -35,6 +35,12 @@ async function account(id) {
     permissions: ['clipboard-read', 'clipboard-write'],
   });
   page.setDefaultTimeout(14000);
+  // Keep analytics and other outside requests out of the loopback fixture.
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === base
+      ? route.continue()
+      : route.abort(),
+  );
   page.on('pageerror', (e) => console.log('JS error', e.message.slice(0, 140)));
   if (id) await session(page, id);
   return page;
@@ -127,15 +133,50 @@ try {
   assert.equal(callback, new URL(url).pathname);
   await check(guest, 'confirm');
   await guest.getByText('Join organization', { exact: true }).click();
-  await guest.getByText('Welcome to Studio test').waitFor();
-  await guest.getByText(/don’t need the desktop app/).waitFor();
+  await guest
+    .getByRole('heading', { name: 'What would you like to track?' })
+    .waitFor();
+  const pick = async (page, mode) => {
+    await page
+      .getByRole('heading', { name: 'What would you like to track?' })
+      .waitFor();
+    await page.waitForLoadState('networkidle');
+    const next = page.getByRole('button', { name: 'Continue' });
+    assert(await next.isDisabled());
+    if (mode !== 'activity')
+      await page.getByRole('button', { name: /Holiday tracking/ }).click();
+    if (mode !== 'leave')
+      await page.getByRole('button', { name: /Work time tracking/ }).click();
+    await check(page, 'choice-' + mode);
+    await next.click();
+    await page.getByText('Change my choices').waitFor();
+  };
+  await pick(guest, 'leave');
+  await guest.getByText('Plan your time off').waitFor();
+  assert.equal(await guest.getByText('Set up work time tracking').count(), 0);
   await check(guest, 'welcome');
   await guest.goto(base + '/home');
-  await guest.getByText('Welcome to Studio test').waitFor();
+  await guest.getByText('Plan your time off').waitFor();
   await guest.getByText('Open my dashboard').click();
   await guest.waitForURL(base + '/home');
   await guest.goto(url);
   await guest.waitForURL(base + '/home');
+  await guest.goto(base + '/home/settings');
+  await guest.getByText('Change what I track').click();
+  const leaveChoice = guest.getByRole('button', { name: /Holiday tracking/ });
+  await leaveChoice.waitFor();
+  await guest.waitForLoadState('load');
+  assert.equal(await leaveChoice.getAttribute('aria-pressed'), 'true');
+  await guest.getByRole('button', { name: /Work time tracking/ }).click();
+  await guest.getByRole('button', { name: 'Continue' }).click();
+  await guest.getByText('Set up work time tracking').waitFor();
+  await guest.getByText('Plan your time off').waitFor();
+  assert.equal(await guest.locator('a[href$=".exe"]').count(), 0);
+  await guest.getByText('Open my dashboard').click();
+  await guest.waitForURL(base + '/home');
+  console.log(
+    'PASS member can update a saved holiday choice to both, without assigning tracking',
+  );
   const denied = await guest.evaluate(
     async () =>
       (
@@ -158,17 +199,32 @@ try {
   await assigned.goto(url);
   await assigned.waitForLoadState('networkidle');
   await assigned.getByText('Join organization', { exact: true }).click();
+  await pick(assigned, 'activity');
+  assert.equal(await assigned.getByText('Plan your time off').count(), 0);
   await assigned.getByText('Connect your work computer').waitFor();
   for (const ext of ['.zip', '.exe'])
     await assigned.locator('a[href$="' + ext + '"]').waitFor();
   await check(assigned, 'assigned');
   await assigned.goto(base + '/home/activity');
   await assigned.getByText('Connect your work computer').waitFor();
+  await assigned.getByText('Open App activity').click();
+  await assigned.waitForURL(base + '/home/activity?org=pilot');
+  await assigned.goto(url);
+  await assigned.waitForURL(base + '/home/activity?org=pilot');
+  await assigned.goto(base + '/home');
+  await assigned.waitForURL(base + '/home/activity?org=pilot');
   const personal = await account('personal');
   await personal.goto(base + '/invite/personal-invite');
   await personal.waitForLoadState('networkidle');
   await personal.getByText('Join organization', { exact: true }).click();
-  await personal.getByText('Welcome to Studio test').waitFor();
+  await pick(personal, 'both');
+  await personal.getByText('Plan your time off').waitFor();
+  await personal.getByText('Set up work time tracking').waitFor();
+  await personal.getByText('Open my dashboard').click();
+  await personal.waitForURL(base + '/home');
+  console.log(
+    'PASS work-only landing on repeat visits, combined leave and work guide for personal invite',
+  );
   await personal.goto(base + '/join/not-real');
   await personal.getByText('This invitation is unavailable').waitFor();
   console.log(

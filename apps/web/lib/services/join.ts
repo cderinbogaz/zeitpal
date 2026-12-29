@@ -1,3 +1,5 @@
+import type { TrackingMode } from '~/components/tracking-options';
+
 type DB = CloudflareEnv['DB'];
 type Identity = { id: string; email: string };
 export type LinkAction = 'read' | 'create' | 'pause' | 'resume';
@@ -68,11 +70,13 @@ export async function invitation(db: DB, kind: Kind, token: string) {
   return db.prepare(sql).bind(token).first<Invitation>();
 }
 export async function memberContext(db: DB, user: string, org: string) {
-  return db
+  const row = await db
     .prepare(
-      `SELECT m.id,m.status,m.role,o.name,w.mode,r.member IS NOT NULL pending,
+      `SELECT m.id,m.status,m.role,o.name,CASE WHEN COALESCE(s.enabled,0)=0 THEN 'leave' WHEN w.mode='activity' THEN 'activity' ELSE 'both' END workspace,
+    p.mode preference, r.member IS NOT NULL pending,
     (s.enabled=1 AND a.member IS NOT NULL) assigned, f.enabled files, EXISTS(SELECT 1 FROM activity_devices d WHERE d.member=m.id) connected
     FROM organization_members m JOIN organizations o ON o.id=m.organization_id
+    LEFT JOIN member_tracking_preferences p ON p.member=m.id
     LEFT JOIN workspace_preferences w ON w.org=o.id LEFT JOIN member_welcome r ON r.member=m.id
     LEFT JOIN activity_settings s ON s.org=o.id LEFT JOIN activity_members a ON a.member=m.id
     LEFT JOIN activity_projects f ON f.org=o.id WHERE m.user_id=? AND m.organization_id=?`,
@@ -83,12 +87,20 @@ export async function memberContext(db: DB, user: string, org: string) {
       status: string;
       role: string;
       name: string;
-      mode: string | null;
+      workspace: TrackingMode;
+      preference: TrackingMode | null;
       pending: number;
       assigned: number;
       files: number;
       connected: number;
     }>();
+  if (!row) return null;
+  // If an admin later disables a feature, ignore incompatible landing choices.
+  const preference =
+    row.workspace === 'both' || row.preference === row.workspace
+      ? row.preference
+      : null;
+  return { ...row, preference, mode: preference ?? row.workspace };
 }
 export const destination = (org: string, mode: string | null) =>
   mode === 'activity'

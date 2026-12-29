@@ -2,32 +2,16 @@
 
 import { useEffect, useState } from 'react';
 
-import { ArrowRight, CalendarDays, Check, Monitor } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 
 import { Button } from '@kit/ui/button';
 
+import { TrackingOptions } from '~/components/tracking-options';
 import { COUNTRIES, type CountryCode, REGIONS_BY_COUNTRY } from '~/lib/types';
 import { apiFetch } from '~/lib/utils/csrf';
 
 const field =
   'mt-1.5 block w-full rounded-lg border bg-background p-3 text-base font-normal';
-const options = [
-  {
-    key: 'leave',
-    label: 'Leave & holidays',
-    icon: CalendarDays,
-    detail:
-      'Plan time off, approve requests and see who’s away on a shared calendar.',
-  },
-  {
-    key: 'activity',
-    label: 'App time & daily reports',
-    icon: Monitor,
-    detail:
-      'Send installation emails and see time by app. Tracking starts when employees sign in on desktop.',
-  },
-] as const;
-
 export function Setup({ name, email }: { name: string; email: string }) {
   const [step, setStep] = useState(1);
   const [choice, setChoice] = useState({ activity: false, leave: false });
@@ -117,40 +101,7 @@ export function Setup({ name, email }: { name: string; email: string }) {
               <p className="text-muted-foreground break-words">
                 Welcome{name ? ', ' + name.split(' ')[0] : ''}
               </p>
-              <h1 className="text-3xl font-semibold tracking-tight">
-                What would you like to track?
-              </h1>
-              <p>Choose one or both. You can set up more features later.</p>
-              {options.map(({ key, label, detail, icon: Icon }) => (
-                <button
-                  type="button"
-                  aria-pressed={choice[key]}
-                  key={key}
-                  className={
-                    'flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-colors ' +
-                    (choice[key]
-                      ? 'border-teal-600 bg-teal-500/10 ring-1 ring-teal-600'
-                      : 'hover:bg-muted')
-                  }
-                  onClick={() => setChoice({ ...choice, [key]: !choice[key] })}
-                >
-                  <Icon className="mt-1 size-5 shrink-0 text-teal-600" />
-                  <span className="min-w-0 flex-1">
-                    <strong>{label}</strong>
-                    <span className="text-muted-foreground mt-1 block text-sm leading-relaxed">
-                      {detail}
-                    </span>
-                  </span>
-                  <span
-                    className={
-                      'flex size-5 shrink-0 items-center justify-center rounded border ' +
-                      (choice[key] ? 'bg-teal-700 text-white' : '')
-                    }
-                  >
-                    {choice[key] && <Check className="size-4" />}
-                  </span>
-                </button>
-              ))}
+              <TrackingOptions choice={choice} onChange={setChoice} owner />
               <Button
                 className="w-full"
                 size="lg"

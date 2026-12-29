@@ -21,7 +21,7 @@ export function Finish({
     try {
       const result = await apiFetch<{ next: string }>('/api/welcome', {
         method: 'POST',
-        body: JSON.stringify({ org }),
+        body: JSON.stringify({ org, action: 'finish' }),
       });
       if (result.status === 401) {
         window.location.reload();

@@ -129,6 +129,13 @@ try {
     if (url === '/home') {
       await employee.waitForLoadState('networkidle');
       if (new URL(employee.url()).pathname === '/welcome/pilot') {
+        await employee
+          .getByRole('button', { name: /Holiday tracking/ })
+          .click();
+        await employee
+          .getByRole('button', { name: /Work time tracking/ })
+          .click();
+        await employee.getByRole('button', { name: 'Continue' }).click();
         await employee.getByText('Your desktop is connected').waitFor();
         await employee.getByText('Open my dashboard').click();
         await employee.waitForURL(base + '/home');

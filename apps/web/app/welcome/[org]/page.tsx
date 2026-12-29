@@ -8,6 +8,7 @@ import { JoinShell } from '~/components/join-shell';
 import { auth } from '~/lib/auth/auth';
 import { memberContext, welcomePath } from '~/lib/services/join';
 
+import { Choose } from './choose';
 import { Finish } from './finish';
 
 export const metadata = {
@@ -16,7 +17,9 @@ export const metadata = {
 };
 export default async function Welcome({
   params,
+  searchParams,
 }: {
+  searchParams: Promise<{ choose?: string }>;
   params: Promise<{ org: string }>;
 }) {
   const { org } = await params;
@@ -33,15 +36,33 @@ export default async function Welcome({
   if (!member || member.status !== 'active') redirect('/home');
   const admin = member.role === 'admin';
   const activityOnly = member.mode === 'activity';
+  const showWork = member.mode !== 'leave';
+  const change = welcomePath(org) + '?choose=1';
+  if (!member.preference || (await searchParams).choose === '1') {
+    return (
+      <JoinShell step={3}>
+        <p className="text-sm font-medium break-words text-violet-700 dark:text-violet-300">
+          {member.pending ? 'Welcome to ' : ''}
+          {member.name}
+        </p>
+        <Choose
+          org={org}
+          selected={member.preference}
+          workspace={member.workspace}
+          admin={admin}
+          assigned={!!member.assigned}
+        />
+      </JoinShell>
+    );
+  }
   return (
     <JoinShell step={3}>
       <div className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">
-          Welcome to {member.name}
+          {member.pending ? 'Welcome to ' + member.name : 'Your tracking guide'}
         </h1>
         <p className="text-muted-foreground text-sm break-words">
-          You’ve joined with {session.user.email}. Use this account every time
-          you sign in.
+          Use {session.user.email} every time you sign in to {member.name}.
         </p>
       </div>
       {admin && (
@@ -73,7 +94,7 @@ export default async function Welcome({
           </p>
         </section>
       )}
-      {!!member.assigned && (
+      {showWork && !!member.assigned && (
         <section className="space-y-3 border-t pt-4 text-sm">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <MonitorCheck className="size-5 text-violet-600" />
@@ -111,20 +132,41 @@ export default async function Welcome({
           </p>
         </section>
       )}
-      {!member.assigned && !admin && (
+      {!showWork && (
         <p className="bg-muted/60 rounded-xl p-4 text-sm">
-          You don’t need the desktop app right now.{' '}
-          {activityOnly
-            ? 'Ask your admin to assign tracking before you connect a computer.'
-            : 'You can use ZeitPal in your browser.'}
+          Use ZeitPal in your browser for holidays and leave.{' '}
+          {!!member.assigned &&
+            'Your desktop tracking assignment is unchanged.'}
         </p>
       )}
-      {admin && activityOnly && (
-        <p>
+      {showWork && !member.assigned && !admin && (
+        <section className="bg-muted/60 space-y-2 rounded-xl p-4 text-sm">
+          <h2 className="text-lg font-semibold">Set up work time tracking</h2>
+          <p>
+            Ask your admin to assign tracking to{' '}
+            <strong className="break-all">{session.user.email}</strong> in App
+            activity. You’ll get an installation email with the Windows and Mac
+            downloads.
+          </p>
+          <p>
+            Once assigned, open the app on your work computer and sign in with
+            this account. Recording starts when you connect. Use the tray or
+            menu bar clock to pause or stop.
+          </p>
+        </section>
+      )}
+      {admin && showWork && (
+        <p className="text-sm">
           In App activity, assign tracking to the people who need the desktop
           app.
         </p>
       )}
+      <a
+        href={change}
+        className="block text-sm font-medium underline underline-offset-4"
+      >
+        Change my choices
+      </a>
       <Finish org={org} activityOnly={activityOnly} />
     </JoinShell>
   );

@@ -10,10 +10,12 @@ Use **Pause new joins** to stop additional people from joining through the link.
 
 1. Open the link and choose a work account. Sign-in creates an account if needed. The email sign-in option sends a private, single-use sign-in button.
 2. Check the organization and email before selecting **Join organization**. Use **Use a different account** to switch. Leave balances are keyed by account, leave type and year. An account already active in another organization needs a different work email.
-3. Follow the welcome guide. It explains leave and calendars when applicable. Assigned members get instructions for their work computer, downloads and recording controls. Finishing opens the dashboard or App activity. An interrupted guide resumes on the next visit.
+3. At **What would you like to track?**, select **Holiday tracking**, **Work time tracking** or both, then **Continue**. The available options follow your workspace settings. This personal choice never enables or disables an admin’s tracking assignment.
+4. Holiday tracking explains the calendar and leave requests. Work time tracking shows assigned members the installers and timer controls. Other members see how to request access. Choose both to see both guides. When you finish, work-only users start in App activity and everyone else starts on the dashboard. An interrupted guide resumes on the next visit.
+5. To update your choice later, open **Settings → Tracking preferences → Change what I track**.
 
 ## Deployment and tests
 
-Apply D1 migration 0010 before publishing the Worker. Existing members are unaffected. Do not put a live join URL in documentation or example data.
+Apply D1 migrations 0010 and 0011 before publishing the Worker. Existing members can choose their preference in Settings. Do not put a live join URL in documentation or example data.
 
 From apps/web, run `pnpm exec tsx tests/join.ts`. For the browser test, start with a fresh local Worker database following the desktop pilot steps. Apply `tests/join-fixture.sql` after `tests/fixture.sql` in the same isolated store before starting the Worker on port 8794. Run `node tests/join.mjs` once per fresh fixture. It uses synthetic local accounts and simulates the provider handoff without sending mail. Run `node tests/enrollment.mjs` to check the desktop handoff.

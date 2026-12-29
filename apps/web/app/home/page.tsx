@@ -6,6 +6,7 @@ import { PageBody, PageHeader } from '@kit/ui/page';
 
 import { createI18nServerInstance } from '~/lib/i18n/i18n.server';
 import { requireOnboardingComplete } from '~/lib/server/check-onboarding';
+import { destination, memberContext } from '~/lib/services/join';
 
 import { LeaveBalanceOverview } from './_components/leave-balance-overview';
 import { QuickActions } from './_components/quick-actions';
@@ -23,16 +24,13 @@ export default async function HomePage({
   // Ensure user has completed onboarding (has an organization)
   // This will redirect to /onboarding if not
   const { organizationId, role, userId } = await requireOnboardingComplete();
-  const prefs = await getCloudflareContext()
-    .env.DB.prepare(
-      `SELECT w.mode,m.id member,s.enabled,a.member IS NOT NULL allowed
-    FROM organization_members m LEFT JOIN workspace_preferences w ON w.org=m.organization_id
-    LEFT JOIN activity_settings s ON s.org=m.organization_id LEFT JOIN activity_members a ON a.member=m.id
-    WHERE m.organization_id=? AND m.user_id=? AND m.status='active'`,
-    )
-    .bind(organizationId, userId)
-    .first();
-  if (prefs?.mode === 'activity') redirect('/home/activity');
+  const prefs = await memberContext(
+    getCloudflareContext().env.DB,
+    userId,
+    organizationId,
+  );
+  if (prefs?.mode === 'activity')
+    redirect(destination(organizationId, prefs.mode));
 
   return (
     <>
@@ -61,13 +59,10 @@ export default async function HomePage({
               </div>
             </section>
           )}
-          {!!prefs?.enabled &&
-            (prefs.allowed ? (
-              <LatestSession
-                org={organizationId}
-                member={String(prefs.member)}
-                home
-              />
+          {prefs?.workspace === 'both' &&
+            (prefs.mode === 'both' || !!prefs.assigned) &&
+            (prefs.assigned ? (
+              <LatestSession org={organizationId} member={prefs.id} home />
             ) : (
               <a
                 className="hover:bg-muted rounded-xl border p-4 font-medium"

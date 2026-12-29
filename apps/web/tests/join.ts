@@ -118,6 +118,18 @@ INSERT INTO activity_invitations(invite,assigned) VALUES('one',0);`);
     (await acceptInvitation(db, 'invite', 'personal2', identity('y'))).next,
     '/welcome/pilot',
   );
+  const current = await memberContext(db, 'x', 'pilot');
+  assert(current);
+  sql
+    .prepare(
+      "INSERT INTO member_tracking_preferences(member,mode) VALUES(?,'activity')",
+    )
+    .run(current.id);
+  assert.equal((await memberContext(db, 'x', 'pilot'))?.mode, 'activity');
+  assert.equal((await memberContext(db, 'y', 'pilot'))?.mode, 'both');
+  sql.exec("UPDATE activity_settings SET enabled=0 WHERE org='pilot'");
+  assert.equal((await memberContext(db, 'x', 'pilot'))?.mode, 'leave');
+  assert.equal((await memberContext(db, 'x', 'pilot'))?.preference, null);
   assert.equal((await link('read'))?.path, a.path);
   assert.equal(
     sql

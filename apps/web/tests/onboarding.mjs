@@ -57,8 +57,8 @@ try {
         .getByRole('heading', { name: 'What would you like to track?' })
         .waitFor();
       assert(await page.getByRole('button', { name: 'Continue' }).isDisabled());
-      if (mode !== 'leave') await click(/App time/);
-      if (mode !== 'activity') await click(/Leave & holidays/);
+      if (mode !== 'leave') await click(/Work time tracking/);
+      if (mode !== 'activity') await click(/Holiday tracking/);
       await click('Continue');
       await page.getByLabel('Company or team name').fill('Studio ' + mode);
       await click('Back');
@@ -125,7 +125,7 @@ try {
       }
       await page.goto(base + '/home');
       await page.waitForURL(
-        mode === 'activity' ? '**/home/activity' : '**/home',
+        mode === 'activity' ? '**/home/activity?org=*' : '**/home',
       );
       console.log('PASS', mode, page.url());
     } catch (e) {
