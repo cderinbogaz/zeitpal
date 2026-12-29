@@ -1,6 +1,7 @@
 // Isolated wrangler dev fixture only. No production cookies or credentials.
 import { encode } from 'next-auth/jwt';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 const site = 'http://127.0.0.1:8794';
 const salt = 'authjs.session-token';
@@ -69,10 +70,6 @@ const web = (action, opts = {}) =>
 await web('organizations');
 await web('settings', { enabled: true, timezone: 'Europe/Istanbul' });
 await web('allow', { enabled: true });
-if (process.argv[2] === 'pair') {
-  await web('approve', { code: process.argv[3] });
-  process.exit(0);
-}
 if (process.argv[2] === 'verify') {
   const info = await web('info');
   const { totals } = await web('team', { date: info.today });
@@ -90,9 +87,10 @@ if (process.argv[2] === 'verify') {
   assert(!info.devices.some((d) => d.session));
   process.exit(0);
 }
-const { code, secret } = await post('desktop/pair', { platform: 'macos' });
-await web('approve', { code });
-const { access } = await post('desktop/token', {}, secret);
+const verifier = crypto.randomUUID() + crypto.randomUUID();
+const challenge = createHash('sha256').update(verifier).digest('hex');
+const { grant } = await web('connect', { challenge, platform: 'macos' });
+const { access } = await post('desktop/token', { verifier }, grant);
 const { id, started } = await post(
   'desktop/sessions',
   { id: crypto.randomUUID() },

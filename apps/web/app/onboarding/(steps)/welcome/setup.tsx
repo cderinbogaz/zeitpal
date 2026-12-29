@@ -24,7 +24,7 @@ const options = [
     label: 'App time & daily reports',
     icon: Monitor,
     detail:
-      'Employees start and stop a desktop timer. See time by app and idle time separately.',
+      'Send installation emails and see time by app. Tracking starts when employees sign in on desktop.',
   },
 ] as const;
 
@@ -290,8 +290,7 @@ export function Setup({ name, email }: { name: string; email: string }) {
                   )}
                   <p className="text-muted-foreground">
                     Only your account is enabled to start. Choose employees and
-                    edit emails after setup. The timer runs only after someone
-                    presses Play. No screenshots or URLs.
+                    edit emails after setup. Employees can pause or stop at any time. No screenshots or URLs.
                   </p>
                 </fieldset>
               )}

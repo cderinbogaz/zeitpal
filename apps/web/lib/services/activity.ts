@@ -58,53 +58,42 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
     action: string,
     input: unknown,
     bearer: string,
-    ip: string,
+    _ip: string,
   ) {
-    if (action === 'pair') {
-      const { platform } = z
-        .object({ platform: z.enum(['macos', 'windows']) })
-        .parse(input);
-      const code = uuid().slice(0, 8).toUpperCase(),
-        secret = token(),
-        source = await hash(ip);
-      const res = await q(
-        `INSERT INTO device_pairings(secret,code,platform,expires,source)
- SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM device_pairings WHERE source=? AND expires>?)<10`,
-        await hash(secret),
-        await hash(code),
-        platform,
-        now + 5 * minute,
-        source,
-        source,
-        now,
-      ).run();
-      check(res.meta.changes, 429, 'Try again in five minutes');
-      return { code, secret };
-    }
+    if (action === 'pair')
+      throw new Problem(410, 'Download ZeitPal 0.2 or later to sign in.');
     check(bearer.length === 72, 401, 'Device authorization required');
     const key = await hash(bearer);
     if (action === 'token') {
-      const grant = await one<{ member: string | null; platform: string }>(
-        `UPDATE device_pairings SET polled=? WHERE secret=? AND expires>? AND polled<=? RETURNING member,platform`,
-        now,
+      const { verifier } = z
+        .object({ verifier: z.string().length(72) })
+        .parse(input);
+      const challenge = await hash(verifier);
+      const grant = await one<{ organization: string }>(
+        `SELECT o.name organization FROM device_pairings d ${eligibility} JOIN organizations o ON o.id=m.organization_id WHERE d.secret=? AND d.code=? AND d.expires>?`,
         key,
+        challenge,
         now,
-        now - 3000,
       );
-      check(grant, 401, 'Code expired');
-      if (!grant.member) return { pending: true };
+      check(grant, 401, 'Sign-in expired. Sign in again.');
       const c = await credentials();
       const result = await db.batch([
         q(
-          `INSERT INTO activity_devices SELECT ?,d.member,d.platform,?,?,?,?,? FROM device_pairings d ${eligibility} WHERE d.secret=?`,
+          `INSERT INTO activity_devices SELECT ?,d.member,d.platform,?,?,?,?,? FROM device_pairings d ${eligibility} WHERE d.secret=? AND d.code=? AND d.expires>?`,
           uuid(),
           ...c.values,
           key,
+          challenge,
+          now,
         ),
-        q('DELETE FROM device_pairings WHERE secret=?', key),
+        q(
+          'DELETE FROM device_pairings WHERE secret=? AND code=?',
+          key,
+          challenge,
+        ),
       ]);
-      check(result[0]?.meta.changes, 403, 'Pairing unavailable');
-      return c.data;
+      check(result[0]?.meta.changes, 403, 'Sign in again');
+      return { ...c.data, organization: grant.organization };
     }
     if (action === 'refresh') {
       const c = await credentials();
@@ -178,7 +167,11 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
         org: z.string().optional(),
         member: z.string().optional(),
         device: z.string().optional(),
-        code: z.string().optional(),
+        challenge: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+        platform: z.enum(['macos', 'windows']).optional(),
         timezone: z.string().optional(),
         enabled: z.boolean().optional(),
         date: z.string().optional(),
@@ -305,6 +298,18 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
           ),
         );
       if (!enabled)
+        ops.push(
+          q(
+            'DELETE FROM organization_invites WHERE organization_id=? AND accepted_at IS NULL AND id IN (SELECT invite FROM activity_invitations WHERE created_here=1)',
+            me.org,
+          ),
+          q(
+            'DELETE FROM activity_invitations WHERE invite IN (SELECT id FROM organization_invites WHERE organization_id=?)',
+            me.org,
+          ),
+          q('DELETE FROM activity_notices WHERE org=?', me.org),
+        );
+      if (!enabled)
         for (const sql of [
           "UPDATE work_sessions SET state='stopped',reason='disabled' WHERE state!='stopped' AND",
           'DELETE FROM activity_devices WHERE',
@@ -322,47 +327,58 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
       return { ok: true };
     }
     if (action === 'info') {
+      const pending = admin
+        ? await rows(
+            `SELECT i.email,i.expires_at,n.status FROM activity_invitations a JOIN organization_invites i ON i.id=a.invite LEFT JOIN activity_notices n ON n.org=i.organization_id AND n.email=i.email WHERE i.organization_id=? AND i.accepted_at IS NULL`,
+            org,
+          )
+        : [];
       const people = await rows(
-        `SELECT m.id,COALESCE(u.name,u.email) name,p.member IS NOT NULL allowed FROM organization_members m JOIN users u ON u.id=m.user_id LEFT JOIN activity_members p ON p.member=m.id WHERE m.organization_id=? AND m.status='active' AND (? OR m.id=?)`,
+        `SELECT m.id,u.email,COALESCE(u.name,u.email) name,p.member IS NOT NULL allowed,n.status FROM organization_members m JOIN users u ON u.id=m.user_id LEFT JOIN activity_members p ON p.member=m.id LEFT JOIN activity_notices n ON n.org=m.organization_id AND n.email=u.email WHERE m.organization_id=? AND m.status='active' AND (? OR m.id=?)`,
         org,
         +admin,
         me.id,
       );
       const devices = await rows(
-        `SELECT d.id,d.member,d.platform,d.seen,w.id session,w.state,w.confirmed FROM activity_devices d JOIN organization_members m ON m.id=d.member LEFT JOIN work_sessions w ON w.device=d.id AND w.state!='stopped' WHERE m.organization_id=? AND (? OR d.member=?)`,
+        `SELECT d.id,d.member,d.platform,d.seen,w.id session,w.state,w.confirmed FROM activity_devices d JOIN organization_members m ON m.id=d.member LEFT JOIN work_sessions w ON w.device=d.id AND w.state!='stopped' WHERE m.organization_id=? AND d.expires>? AND (? OR d.member=?)`,
         org,
+        now,
         +admin,
         me.id,
       );
       return {
         people,
+        pending,
         devices,
         today: formatInTimeZone(now, me.timezone || 'UTC', 'yyyy-MM-dd'),
       };
     }
     check(me.enabled, 403, 'Activity is disabled');
-    if (action === 'approve' || action === 'deny') {
-      check(me.allowed, 403);
-      const code = await hash(
-        z
-          .string()
-          .regex(/^[A-F0-9]{8}$/)
-          .parse(body.code),
+    if (action === 'connect') {
+      check(
+        me.allowed && body.challenge && body.platform,
+        403,
+        'Ask your admin to assign tracking to this account.',
       );
-      const result =
-        action === 'approve'
-          ? await q(
-              'UPDATE device_pairings SET member=? WHERE code=? AND member IS NULL AND expires>?',
-              me.id,
-              code,
-              now,
-            ).run()
-          : await q(
-              'DELETE FROM device_pairings WHERE code=? AND member IS NULL',
-              code,
-            ).run();
-      check(result.meta.changes, 400, 'Check your code or request a new one');
-      return { ok: true };
+      const grant = token();
+      const saved = await q(
+        `INSERT OR IGNORE INTO device_pairings(secret,code,platform,expires,member,source)
+        SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM device_pairings WHERE member=? AND expires>?)<10`,
+        await hash(grant),
+        body.challenge,
+        body.platform,
+        now + 120000,
+        me.id,
+        'browser',
+        me.id,
+        now,
+      ).run();
+      check(
+        saved.meta.changes,
+        409,
+        'Start sign-in again from the desktop app.',
+      );
+      return { grant };
     }
     if (action === 'team') {
       check(admin, 403);
@@ -395,6 +411,11 @@ export function service(db: CloudflareEnv['DB'], now = Date.now()) {
               ),
               q('DELETE FROM activity_devices WHERE member=?', member),
               q('DELETE FROM activity_members WHERE member=?', member),
+              q(
+                'DELETE FROM activity_notices WHERE org=? AND email IN (SELECT email FROM users WHERE id=(SELECT user_id FROM organization_members WHERE id=?))',
+                me.org,
+                member,
+              ),
               audit('remove', member),
             ],
       );

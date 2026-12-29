@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 import { service } from '../lib/services/activity';
+import type { EmailOptions } from '../lib/services/email.service';
+import { enrollment } from '../lib/services/enrollment';
 
 const sql = new DatabaseSync(':memory:');
 for (const f of [
@@ -68,20 +71,89 @@ async function tests() {
   await assert.rejects(web('info', { org: 'b' }));
   await assert.rejects(web('approve'));
   await web('settings', { enabled: true, timezone: 'UTC' });
+  async function checkInvites() {
+    const env = { DB: db } as unknown as CloudflareEnv;
+    const emails = [
+      'New@Example.invalid',
+      'new@example.invalid',
+      'person@example.invalid',
+    ];
+    const input = { org: 'a', action: 'assign', emails };
+    const mail: EmailOptions[] = [];
+    const send = async (_: CloudflareEnv, options: EmailOptions) => {
+      mail.push(options);
+    };
+    await assert.rejects(enrollment(env, 'b', input, send));
+    assert.equal(mail.length, 0);
+    await enrollment(env, 'a', input, send);
+    assert.equal(mail.length, 2);
+    assert.equal(mail[0]?.to, 'new@example.invalid');
+    assert(!mail[0]?.text.includes('person@example.invalid'));
+    for (const m of mail) {
+      assert.match(m.text, /ZeitPal-Windows-x64.exe/);
+      assert.match(m.html, /ZeitPal-macOS-arm64.zip/);
+      assert.match(m.text, /automatically/);
+    }
+    await enrollment(env, 'a', input, send);
+    assert.equal(mail.length, 2);
+    await enrollment(env, 'a', { ...input, action: 'cancelInvite' }, send);
+    assert.equal(
+      sql.prepare('SELECT count(*) n FROM organization_invites').get()?.n,
+      0,
+    );
+    await enrollment(env, 'a', input, async () => {
+      throw new Error('no delivery');
+    });
+    assert.equal(
+      sql
+        .prepare(
+          "SELECT COUNT(*) n FROM activity_notices WHERE status='failed'",
+        )
+        .get()?.n,
+      2,
+    );
+    await enrollment(env, 'a', input, send);
+    assert.equal(mail.length, 4);
+    await service(db).web('a', {
+      action: 'settings',
+      org: 'a',
+      enabled: false,
+      timezone: 'UTC',
+    });
+    assert.equal(
+      sql.prepare('SELECT count(*) n FROM organization_invites').get()?.n,
+      0,
+    );
+    assert.equal(
+      sql.prepare('SELECT count(*) n FROM activity_invitations').get()?.n,
+      0,
+    );
+    console.log(
+      'Assignment permissions, installation links, duplicate suppression, failure, retry, cancellation and disabling passed',
+    );
+  }
+  await checkInvites();
+  await web('settings', { enabled: true, timezone: 'UTC' });
   await web('allow', { enabled: true });
   const call = async (action: string, data = {}, key = '', time = start) =>
     service(db, time).desktop(action, data, key, 'test') as Promise<
       Record<string, string>
     >;
-  const { secret, code } = await call('pair', { platform: 'macos' });
-  await web('approve', { code });
-  const tokens = await call('token', {}, secret);
-  await assert.rejects(call('token', {}, secret));
+  await assert.rejects(call('pair', { platform: 'macos' }));
+  const verifier = crypto.randomUUID() + crypto.randomUUID();
+  const challenge = createHash('sha256').update(verifier).digest('hex');
+  const { grant } = (await web('connect', {
+    challenge,
+    platform: 'macos',
+  })) as { grant: string };
+  await assert.rejects(call('token', { verifier: 'x'.repeat(72) }, grant));
+  const tokens = await call('token', { verifier }, grant);
+  await assert.rejects(call('token', { verifier }, grant));
   let { access, refresh } = await call('refresh', {}, tokens.refresh);
   await assert.rejects(call('refresh', {}, tokens.refresh));
   await assert.rejects(call('current', {}, tokens.access));
   console.log(
-    'eligibility, tenant boundary, pairing, replay and rotation passed',
+    'eligibility, tenant boundary, browser sign-in, replay and rotation passed',
   );
   const id = crypto.randomUUID();
   await call('sessions', { id }, access);

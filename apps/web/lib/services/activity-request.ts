@@ -4,6 +4,7 @@ import { ZodError } from 'zod';
 import { auth } from '~/lib/auth/auth';
 
 import { Problem, service } from './activity';
+import { enrollment } from './enrollment';
 
 export async function activityRequest(request: Request, action?: string) {
   try {
@@ -27,6 +28,10 @@ export async function activityRequest(request: Request, action?: string) {
     }
     const session = await auth();
     if (!session?.user?.id) throw new Problem(401, 'Sign in first');
+    if (body?.action === 'assign' || body?.action === 'cancelInvite')
+      return Response.json(
+        await enrollment(getCloudflareContext().env, session.user.id, body),
+      );
     return Response.json(await api.web(session.user.id, body));
   } catch (e) {
     if (e instanceof Problem)

@@ -2,9 +2,9 @@
 
 ## First run
 
-1. Sign in at https://zeitpal.com/home/activity using your existing account. Select the organization. An admin must enable the pilot, confirm an IANA timezone (for example Europe/Istanbul), then select each participant including themselves if testing. Review collection and retention with staff first.
-2. Open the desktop app and select **Connect with ZeitPal**. Type the eight characters into the Activity page and confirm the organization. Codes expire in five minutes. Only approve your own computer.
-3. Press **Play** online. Keep the app open or minimized. **Pause** ends observation and **Resume** restarts it. **Stop** ends the session. Wait for sync before quitting. If you quit with unsent changes, relaunch to finish uploading.
+1. Sign in at https://zeitpal.com/home/activity as an admin and select the workspace. Enable tracking, confirm the timezone and review daily email settings. Enter up to 10 work addresses or choose **Assign & email** beside an existing member. Review collection and retention with staff first.
+2. The email links to both installers. Install 0.2.0, open the desktop app, and select **Sign in & start tracking**. In the browser use the assigned email and choose the workspace. New invitees join it here. Sign-in must finish on the same computer within five minutes. Older clients need the new app to reconnect.
+3. Recording starts automatically. Keep the app open or minimized. **Pause** suspends observation and **Stop** ends the session. Wait for sync before quitting. Reopening after quitting during recording starts another session.
 4. Open **App activity** or the link from **Admin → Reports**. Select a day, refresh, then expand the member. Employees see themselves. Only admins see the team. No activity changes leave balances.
 5. A stranded session can be closed on the web at the last synced time. This rejects subsequent offline changes. Revoke individual devices or disable the pilot to close sessions and remove device access. Offline clients learn of revocation on reconnect. Recording pauses after eight hours without authorization.
 
@@ -12,7 +12,7 @@
 
 The timer samples the foreground process about every five seconds. Idle starts at five minutes without input. Time between the last sample and clicking Pause or Stop may appear as Unknown. A lock or long sampling gap pauses recording. Sleep and lock behavior should be tested on each pilot device. Reports show confirmed intervals. Input inactivity includes time spent reading. Browsers appear as apps. The collector does not read window titles, URLs, screenshots, files or keystrokes. App names alone may disclose private information.
 
-Encrypted pending events and credentials are stored in local SQLite. The key is held by Keychain or Windows Credential Manager. The Worker stores credential hashes, activity batches and access audit events. Daily cleanup at 02:17 UTC removes activity batches older than 30 days. The pilot uses a fixed 30-day setting. Device approval and reports share /home/activity and the CSRF-protected /api/activity route. Native clients use /api/desktop/{action} with device credentials. The static Tauri UI keeps credentials in Rust.
+Encrypted pending events and credentials are stored in local SQLite. The key is held by Keychain or Windows Credential Manager. The Worker stores credential hashes, activity batches and access audit events. Daily cleanup at 02:17 UTC removes activity batches older than 30 days. The pilot uses a fixed 30-day setting. Assignments and reports share /home/activity and the CSRF-protected /api/activity route. Native clients use /api/desktop/{action} with device credentials. The static Tauri UI keeps credentials in Rust.
 
 ## Verification
 
@@ -29,13 +29,13 @@ pnpm exec wrangler d1 execute DB --local --persist-to "$store" --file tests/fixt
 pnpm exec wrangler dev --local --port 8794 --persist-to "$store" --var AUTH_SECRET:isolated-test-only-zeitpal-fixture-secret --var AUTH_TRUST_HOST:true
 ```
 
-In a second shell in apps/web run `node tests/preview.mjs` then `node tests/layout.mjs` with Chrome installed.
+In a second shell in apps/web run `node tests/preview.mjs` then `node tests/enrollment.mjs` (without Mailgun credentials), `node tests/onboarding.mjs` and `node tests/layout.mjs` with Chrome installed.
 
 From apps/desktop run `cargo test --locked` and `pnpm dlx @tauri-apps/cli@2 build --bundles app` on macOS. GitHub Actions builds an unsigned Windows NSIS pilot installer with a SHA-256 checksum. Do not distribute unsigned builds to employees. Validate signing, installer/uninstaller, offline recovery, lock, sleep, multi-monitor focus, app aliases, browser login and the report on a test Windows PC before rollout.
 
 ## First login and daily email
 
-A new owner chooses leave, app activity or both. Invitees follow the invitation flow. The activity option enables only the creator at setup. Tracking still requires a paired computer and Play. Existing workspaces keep their current tracking state and begin with emails off. The migration assigns ownership from the creation audit or a sole active admin. No team message is sent if the owner is absent or no longer an active admin.
+A new owner chooses leave, app activity or both. Invitees follow the invitation flow. The activity option enables only the creator at setup. Tracking starts after desktop sign-in. Existing workspaces keep their current tracking state and begin with emails off. The migration assigns ownership from the creation audit or a sole active admin. No team message is sent if the owner is absent or no longer an active admin.
 
 Get the pilot installers on the homepage under Downloads or inside App activity. The Mac ZIP is for Apple silicon. Unzip it and move ZeitPal to Applications. The Windows executable is for x64. Check the SHA-256 manifest and review the signing limitations above before installing.
 

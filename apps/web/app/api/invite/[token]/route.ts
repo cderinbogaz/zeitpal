@@ -186,6 +186,12 @@ export async function POST(
       )
   );
 
+  // An admin may assign the desktop app before this employee has an account.
+  statements.push(db.prepare(`INSERT OR IGNORE INTO activity_members(member)
+    SELECT ? FROM activity_invitations a JOIN organization_invites i ON i.id=a.invite JOIN activity_settings s ON s.org=i.organization_id AND s.enabled=1
+    WHERE i.id=? AND i.organization_id=? AND i.accepted_at IS NULL AND i.token=?`).bind(memberId,invite.id,invite.organization_id,token))
+  statements.push(db.prepare('DELETE FROM activity_invitations WHERE invite=?').bind(invite.id))
+
   // 2. Mark invite as accepted
   statements.push(
     db

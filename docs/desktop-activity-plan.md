@@ -4,7 +4,7 @@ Implementation handoff · Windows first · Proposed for pilot · Reviewed agains
 
 ## Outcome
 
-An employee signs in through ZeitPal, presses Play, works across apps, takes breaks and presses Stop. The same day, an organization admin opens ZeitPal Reports, selects a date and sees each employee's most-used foreground applications ranked by duration. Employees see their own breakdown and sync status. Leave management continues unchanged.
+The admin assigns work addresses and sends installation emails. Each employee installs the app, signs in through ZeitPal, starts tracking automatically, works across apps, takes breaks and presses Stop. The same day, an organization admin opens ZeitPal Reports, selects a date and sees each employee's most-used foreground applications ranked by duration. Employees see their own breakdown and sync status. Leave management continues unchanged.
 
 **Scope decision.** Ship a small Windows companion and extend the existing web app. No Chrome extension. Chrome, Edge and Firefox each count as one application. WhatsApp Web and YouTube count toward the browser. WhatsApp Desktop counts separately. Window focus and input inactivity cannot establish attention, research intent or video playback. Do not infer productivity. If research context matters, add an optional employee-selected work category later.
 
@@ -33,7 +33,7 @@ No work timer API or work-entry tables were found in main or in the remote D1 ta
 | --- | --- |
 | activity_settings | organization_id primary key, enabled, timezone, retention_days |
 | activity_members | organization_id, membership_id, enabled, unique pair |
-| device_pairings | hashed device secret and user code, expiry, approval state, approving membership, consumed_at |
+| device_pairings | hashed single-use grant, verifier challenge, expiry, assigned membership, platform |
 | activity_devices | id, organization_id, membership_id, platform, display label, refresh credential hash, expiry, revoked_at, last_seen_at |
 | work_sessions | id, organization_id, membership_id, device_id, started_at, ended_at, state, last_confirmed_at, next_sequence, close_reason. Partial unique index on organization and member for running or paused rows. |
 | work_events | session_id, sequence, event_id, kind, occurred_at, payload_digest. Unique event_id and unique session/sequence for replay protection. |
@@ -41,14 +41,13 @@ No work timer API or work-entry tables were found in main or in the remote D1 ta
 
 **Done when** a fresh local D1 and an upgraded fixture both pass migration and repeat-application tests, existing leave tests pass, and disabled organizations cannot pair, upload or read reports.
 
-### 2. Pair the companion through ZeitPal
+### 2. Connect the companion through ZeitPal
 
-- [ ] Implement a device authorization flow following [RFC 8628](https://www.rfc-editor.org/rfc/rfc8628). Desktop requests a short-lived pairing via POST /api/desktop/pair. Display a short code and open https://zeitpal.com/home/devices in the default browser. Keep the high-entropy device secret on the computer.
-- [ ] Use existing Google sign-in if needed. On /home/devices, enter the code, select an eligible organization, review device and collection details and explicitly approve or deny. Require authenticated, CSRF-protected POST for approval. Expire pending codes after five minutes, throttle attempts and polling, and consume approval atomically.
-- [ ] Desktop polls POST /api/desktop/token with the device secret. Issue short-lived device access and rotating refresh credentials scoped to the approved membership and device. Store secrets in Windows Credential Manager. Never ship Google secrets or copy web cookies. Support sign-out and revocation by the employee or organization admin.
-- [ ] For native routes use only device credentials or the specific pairing grant. Reject cookie-only authorization. Narrow any CSRF middleware exception to these exact native handlers. Keep approval and all other web mutations protected. Recheck device, membership, pilot and organization status on every call. Redact credentials, codes and payloads from logs.
+- [x] Enable tracking per workspace. Admins assign existing staff or send installation links and a workspace invitation to a work address. Show setup steps, email failure, connection status and removal actions in App activity.
+- [x] Open the default browser from the visible desktop splash. Use existing ZeitPal sign-in. Only show organizations matching the assigned account or its live invitations. On workspace selection issue a two-minute, one-use grant to the desktop loopback listener and redeem with the local verifier. Close the listener after five minutes.
+- [x] Start a visible session automatically on connection. Allow pause, stop and sign-out. Keep browser changes protected by the authenticated session and CSRF token. Check current membership and assignment on the server.
 
-**Done when** a Windows user pairs using the existing Google identity, a second device cannot redeem the same approval, and revocation or membership removal blocks refresh and ingestion.
+**Done when** the Windows pilot can sign in with the assigned identity and see recording start. Verify rejection of a wrong account, stale grant, second redemption and revoked access.
 
 ### 3. Build the session API and prove it with a simulated client
 
@@ -70,13 +69,13 @@ Under apps/web/app/api/desktop implement the following contract. Derive identity
 ### 4. Ship the Windows companion
 
 - [ ] Create apps/desktop using Tauri 2, React, TypeScript and Rust. Keep platform-specific foreground, idle, lock, sleep and credential providers behind interfaces for a later macOS implementation. Run as the signed-in user. Build and test on Windows.
-- [ ] Show the organization's tracking policy before first Play. Provide Play, Pause, Resume, Stop, elapsed time, visible tray state, sync status and a link to today's report. Launch stopped. Closing the window may minimize to tray with clear notice. Explicit Quit stops tracking.
+- [ ] Show the organization and tracking policy before connecting. Provide Play, Pause, Resume, Stop, elapsed time, visible tray state, sync status and a link to today's report. Start on successful connection. Closing the window may minimize to tray with clear notice. Explicit Quit stops tracking.
 - [ ] While running, sample the [foreground window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getforegroundwindow) every five seconds, resolve its process locally and map to a stable app key. Examples include acad.exe, Revit.exe, chrome.exe and WhatsApp. Handle packaged apps and inaccessible processes. Use a sanitized executable basename for unknown apps or Unknown if unavailable. Never transmit paths, titles, document names, URLs, screenshots, typed text or message content.
 - [ ] Use [last input time](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo) without recording keys. After five minutes without input, count subsequent time as idle until input resumes. Show idle separately. Lock or suspend immediately pauses collection and requires explicit Resume. Reset timing after sleep. Use a monotonic clock for elapsed time and mark unexplained gaps unobserved.
-- [ ] Merge adjacent identical samples locally. Flush at transitions and every minute. Persist an encrypted, per-account SQLite outbox with stable IDs and ordered retries. Pause and Stop must halt sampling immediately even offline. Persist Stop before updating the UI. Only sync already queued events after Stop. Clear acknowledged data. On restart, reconcile before allowing Play and never restart sampling silently.
+- [ ] Merge adjacent identical samples locally. Flush at transitions and every minute. Persist an encrypted, per-account SQLite outbox with stable IDs and ordered retries. Pause and Stop must halt sampling immediately even offline. Persist Stop before updating the UI. Only sync already queued events after Stop. Clear acknowledged data. After quitting during recording, sync the stop and start a visible new session on reopen. Respect manual stops.
 - [ ] Proposed offline limit is eight hours since last authorization. Pause visibly at expiry. On revocation stop on next contact, discard unauthorized pending data and require new pairing. Document the offline revocation delay. Keep queues isolated across account changes.
 
-**Done when** a signed Windows installer works on a clean standard-user machine, an offline Stop syncs exactly once, and no foreground queries occur before Play, during pause or after Stop.
+**Done when** a signed Windows installer works on a clean standard-user machine, an offline Stop syncs exactly once, and no foreground queries occur before sign-in, during pause or after Stop.
 
 ### 5. Deliver daily reports
 

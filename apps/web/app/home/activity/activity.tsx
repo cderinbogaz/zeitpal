@@ -14,6 +14,7 @@ import { type Digest, summary } from '~/lib/services/digest-model';
 import { apiFetch } from '~/lib/utils/csrf';
 
 import { EmailSettings, usePreferences } from './email-settings';
+import { Enroll, Guide, type Pending, type Person } from './enroll';
 
 type Org = {
   id: string;
@@ -24,7 +25,7 @@ type Org = {
   role: string;
   timezone: string;
 };
-type Person = { id: string; name: string; allowed: number };
+
 type Device = {
   id: string;
   platform: string;
@@ -102,11 +103,17 @@ function Workspace({ me }: { me: Org }) {
   const [tz, setTz] = useState(
     me.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
   );
-  const [code, setCode] = useState('');
+
   const info = useQuery({
     queryKey: ['activity', org],
+    refetchInterval: me.enabled ? 15000 : false,
     queryFn: () =>
-      query<{ people: Person[]; devices: Device[]; today: string }>('info', {
+      query<{
+        people: Person[];
+        pending: Pending[];
+        devices: Device[];
+        today: string;
+      }>('info', {
         org,
       }),
   });
@@ -130,7 +137,6 @@ function Workspace({ me }: { me: Org }) {
       [key: string]: unknown;
     }) => query(action, { org, ...rest }),
     onSuccess: async () => {
-      setCode('');
       await cache.invalidateQueries({ queryKey: ['activity'] });
     },
   });
@@ -138,29 +144,17 @@ function Workspace({ me }: { me: Org }) {
   const people = info.data?.people || [];
   return (
     <>
-      {welcome && (
-        <section className="space-y-2 rounded-2xl bg-teal-500/10 p-5">
-          <h2 className="text-xl font-semibold">{me.name} is ready</h2>
-          <p>
-            1. Install ZeitPal. Choose Connect in the app, then enter its
-            eight-character code under Connect a computer on this page.
-          </p>
-          <p>
-            2. Press Play in the app, work for a few minutes, then press Stop
-            and refresh your report.
-          </p>
-          <p>
-            3.{' '}
-            <a href="/home/admin/members" className="underline">
-              Invite your team
-            </a>
-            . After they join, select their names under Tracking settings.
-          </p>
-        </section>
+      {admin && <Guide name={me.name} welcome={welcome} />}
+      {admin && !!me.enabled && info.data && (
+        <Enroll
+          org={org}
+          people={people}
+          pending={info.data.pending}
+          devices={info.data.devices}
+          busy={update.isPending}
+          remove={(member) => save({ action: 'allow', member, enabled: false })}
+        />
       )}
-      <section className={card}>
-        <DesktopDownloads />
-      </section>
       {admin && (
         <details className={card} open={!me.enabled}>
           <summary className="cursor-pointer font-semibold">
@@ -171,7 +165,7 @@ function Workspace({ me }: { me: Org }) {
             below. Activity is retained for 30 days.{' '}
             {me.enabled
               ? 'Check the schedule and recipients under Daily email reports.'
-              : 'Enabling the pilot as owner schedules personal and team emails at 18:00. You can edit or disable them before adding participants.'}
+              : 'Enabling tracking as owner schedules personal and team emails at 18:00. You can edit or disable them before adding participants.'}
           </p>
           <div className={row}>
             <label>
@@ -189,12 +183,14 @@ function Workspace({ me }: { me: Org }) {
                 save({ action: 'settings', enabled: true, timezone: tz })
               }
             >
-              {me.enabled ? 'Save timezone' : 'Enable pilot'}
+              {me.enabled ? 'Save timezone' : 'Enable tracking'}
             </button>
             {!!me.enabled && (
               <button
                 onClick={() =>
-                  confirm('Close all sessions and disconnect every device?') &&
+                  confirm(
+                    'Cancel pending tracking invitations, close all sessions and disconnect every device?',
+                  ) &&
                   save({ action: 'settings', enabled: false, timezone: tz })
                 }
               >
@@ -202,30 +198,28 @@ function Workspace({ me }: { me: Org }) {
               </button>
             )}
           </div>
-          {!!me.enabled &&
-            people.map((p) => (
-              <label key={p.id} className="flex gap-3 break-all">
-                <input
-                  type="checkbox"
-                  disabled={update.isPending}
-                  checked={!!p.allowed}
-                  onChange={(e) => {
-                    if (
-                      e.target.checked ||
-                      confirm('Disconnect this member and close open sessions?')
-                    )
-                      save({
-                        action: 'allow',
-                        member: p.id,
-                        enabled: e.target.checked,
-                      });
-                  }}
-                />
-                {p.name}
-              </label>
-            ))}
         </details>
       )}
+      <section className={card}>
+        <DesktopDownloads />
+        {!!me.enabled && !!me.allowed ? (
+          <p>
+            Open ZeitPal and select{' '}
+            <strong>Sign in &amp; start tracking</strong>. Use your assigned
+            work email for {me.name}. Recording starts when you connect. You can
+            pause or stop anytime. Admins see app names, time per app and idle
+            time.
+          </p>
+        ) : (
+          <p>
+            {admin && !me.enabled
+              ? 'Enable tracking above to invite your team.'
+              : admin
+                ? 'Assign yourself above to test the desktop app.'
+                : 'Your admin must assign tracking to your account before you can connect.'}
+          </p>
+        )}
+      </section>
       {prefs.error && <p role="alert">{prefs.error.message}</p>}
       {!!me.enabled && prefs.data && (
         <EmailSettings
@@ -244,43 +238,6 @@ function Workspace({ me }: { me: Org }) {
             ),
           ]}
         />
-      )}
-      {(!me.enabled || !me.allowed) && (
-        <p>
-          Desktop tracking is off for you. An admin can enable it in Tracking
-          settings by selecting your name.
-        </p>
-      )}
-      {!!me.enabled && !!me.allowed && (
-        <section className={card}>
-          <h2 className="text-lg font-semibold">Connect a computer</h2>
-          <p>
-            Only enter a code shown on your own ZeitPal app. While you run the
-            timer, {me.name} admins can see app names, durations and idle time.
-            No screenshots or browsing history. Offline records sync when you
-            reconnect.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <input
-              className={input}
-              aria-label="Device code"
-              placeholder="8-character code"
-              maxLength={8}
-              value={code}
-              onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
-            />
-            {['approve', 'deny'].map((action) => (
-              <button
-                key={action}
-                className={action === 'approve' ? button : input}
-                disabled={update.isPending || code.length !== 8}
-                onClick={() => save({ action, code })}
-              >
-                {action === 'approve' ? 'Connect device' : 'Deny'}
-              </button>
-            ))}
-          </div>
-        </section>
       )}
       <p role="status">
         {update.error?.message ||
@@ -317,14 +274,16 @@ function Workspace({ me }: { me: Org }) {
           {report.isFetching
             ? 'Loading…'
             : report.data &&
-              people.map((p) => (
-                <Breakdown
-                  key={p.id}
-                  person={p}
-                  config={prefs.data?.config}
-                  bucket={report.data.totals[p.id]}
-                />
-              ))}
+              people
+                .filter((p) => p.allowed || report.data?.totals[p.id])
+                .map((p) => (
+                  <Breakdown
+                    key={p.id}
+                    person={p}
+                    config={prefs.data?.config}
+                    bucket={report.data.totals[p.id]}
+                  />
+                ))}
         </section>
       )}
       {info.data?.devices.map((d) => (

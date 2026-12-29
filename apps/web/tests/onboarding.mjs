@@ -92,7 +92,9 @@ try {
       if (mode === 'leave')
         await page.getByText('Your leave calendar is ready').waitFor();
       if (mode !== 'leave') {
-        await page.getByRole('heading', { name: 'Connect a computer' }).waitFor();
+        await page
+          .getByRole('heading', { name: 'Set up team tracking' })
+          .waitFor();
         assert.equal(
           await page
             .locator('a[href*="/releases/download/"][href$=".exe"]')

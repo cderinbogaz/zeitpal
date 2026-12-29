@@ -40,7 +40,7 @@ try {
       await page.locator('a[href="#downloads"]').first().click();
     for (const extension of ['.zip', '.exe']) {
       await page
-        .locator('a[href*="desktop-v0.1.0/"][href$="' + extension + '"]')
+        .locator('a[href*="desktop-v0.2.0/"][href$="' + extension + '"]')
         .waitFor();
     }
     for (const width of [375, 1366]) {
@@ -51,7 +51,7 @@ try {
         (el) => el.scrollWidth - el.clientWidth,
       );
       console.log(path, width, overflow, text.slice(0, 45));
-      assert(!text.includes('desktop.') && overflow <= 1);
+      assert(!/desktop\.[a-z]/i.test(text) && overflow <= 1);
     }
   }
 } finally {

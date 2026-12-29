@@ -1,7 +1,11 @@
 import { Download } from 'lucide-react';
 
-const base =
-  'https://github.com/cderinbogaz/zeitpal/releases/download/desktop-v0.1.0/';
+import {
+  desktopRelease,
+  macInstaller,
+  windowsInstaller,
+} from '~/lib/desktop-release';
+
 export function DesktopDownloads({ language = 'en' }: { language?: string }) {
   const [title, notice, verify] =
     language === 'de'
@@ -26,13 +30,13 @@ export function DesktopDownloads({ language = 'en' }: { language?: string }) {
       <h3 className="text-lg font-semibold">{title}</h3>
       <div className="flex flex-wrap gap-2">
         {[
-          ['Windows · x64', 'ZeitPal-Windows-x64.exe'],
-          ['Mac · Apple silicon', 'ZeitPal-macOS-arm64.zip'],
+          ['Windows · x64', windowsInstaller],
+          ['Mac · Apple silicon', macInstaller],
         ].map(([label, file]) => (
           <a
             key={file}
             className="inline-flex max-w-full items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
-            href={base + file}
+            href={file}
           >
             <Download className="size-4 shrink-0" />
             {label}
@@ -41,7 +45,7 @@ export function DesktopDownloads({ language = 'en' }: { language?: string }) {
       </div>
       <p className="max-w-lg text-xs leading-relaxed opacity-85">
         {notice}{' '}
-        <a className="underline" href={base + 'SHA256SUMS.txt'}>
+        <a className="underline" href={desktopRelease + 'SHA256SUMS.txt'}>
           {verify}
         </a>
       </p>
