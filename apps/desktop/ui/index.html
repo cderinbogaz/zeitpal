@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><title>ZeitPal</title>
+<style>
+*{box-sizing:border-box}body{font:14px system-ui;color:#172e39;background:#f4f7f8;margin:0;padding:24px}header,footer{display:flex;align-items:center;justify-content:space-between}strong{font-size:21px;letter-spacing:-1px}small{color:#236e66;background:#def3ed;border-radius:15px;padding:6px 11px;font-weight:600}main{margin:22px 0 14px;background:white;border:1px solid #e1e8ea;border-radius:20px;padding:25px 18px;text-align:center}h1{font:600 48px ui-monospace,monospace;letter-spacing:-3px;margin:14px 0 25px}p{line-height:1.55;color:#50636c}button{background:#11766b;color:white;font:600 14px system-ui;cursor:pointer;border:none;padding:13px 20px;border-radius:11px}button:disabled{opacity:.5;cursor:default}#stop{background:#feecea;color:#99322a}footer button{background:transparent;color:#146f68;padding:8px 0}#message{min-height:35px;font-size:13px;margin-bottom:0}#note{font-size:13px}
+</style></head><body><header><strong>ZeitPal</strong><small id="status">Starting…</small></header>
+<main><div id="label">Session time</div><h1>00:00:00</h1>
+<button id="primary" disabled>Connect</button> <button id="stop" hidden>Stop</button>
+<p id="message" role="status"></p></main>
+<p id="note">Play shares foreground app names, durations and idle time with your ZeitPal admin. No window titles, URLs or screenshots. Pause or stop to end collection. Closing the window stops your session.</p>
+<footer><button id="web">Open ZeitPal ↗</button><button id="disconnect" hidden>Disconnect</button></footer>
+<script src="app.js"></script></body></html>

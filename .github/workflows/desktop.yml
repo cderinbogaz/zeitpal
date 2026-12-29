@@ -1,0 +1,32 @@
+name: Windows desktop pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, desktop-activity]
+    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+      - run: cargo test --locked
+      - run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - run: |
+          Get-ChildItem target/release/bundle/nsis/*.exe | ForEach-Object {
+            (Get-FileHash $_.FullName).Hash | Set-Content "$($_.FullName).sha256"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZeitPal-Windows-pilot
+          path: apps/desktop/target/release/bundle/nsis/*
+          if-no-files-found: error

@@ -1,0 +1,22 @@
+[package]
+name = "zeitpal"
+version = "0.1.0"
+edition = "2021"
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version="1", features= ["derive"] }
+serde_json="1"
+reqwest= {version="0.12", features= ["blocking", "json"] }
+rusqlite= {version="0.37",features= ["bundled"] }
+aes-gcm="0.10"
+keyring= { version="3", features= ["apple-native", "windows-native"] }
+uuid= {version="1",features= ["v4"] }
+open="5"
+[target.'cfg(windows)'.dependencies]
+windows-sys= {version="0.59",features= ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation", "Win32_System_StationsAndDesktops", "Win32_Security"] }
+[target.'cfg(target_os="macos")'.dependencies]
+objc2-app-kit= {version="0.3",features= ["NSWorkspace", "NSRunningApplication"] }
+objc2="0.6"
+core-foundation="0.10"

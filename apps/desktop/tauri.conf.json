@@ -1,0 +1,6 @@
+{
+ "productName":"ZeitPal","identifier":"com.zeitpal.desktop","version":"0.1.0",
+ "build":{"frontendDist":"ui"},
+ "app":{"withGlobalTauri":true,"windows":[{"label":"main","title":"ZeitPal","width":400,"height":530,"resizable":false}],"security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"}},
+ "bundle":{"active":true,"icon":["icons/icon.png","icons/favicon.ico"]}
+}
