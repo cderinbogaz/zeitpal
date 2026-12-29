@@ -1,19 +1,21 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+
 import { useSearchParams } from 'next/navigation';
+
+import { AlertCircle, Info, Loader2, Mail } from 'lucide-react';
 import { signIn } from 'next-auth/react';
 
+import { Alert, AlertDescription } from '@kit/ui/alert';
 import { Button } from '@kit/ui/button';
 import { Input } from '@kit/ui/input';
 import { Label } from '@kit/ui/label';
 import { Trans } from '@kit/ui/trans';
-import { Alert, AlertDescription } from '@kit/ui/alert';
-import { AlertCircle, Mail, Loader2, Info } from 'lucide-react';
 
-export function SignInForm() {
+export function SignInForm({ returnTo }: { returnTo?: string } = {}) {
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get('callbackUrl') || '/home';
+  const callbackUrl = returnTo || searchParams.get('callbackUrl') || '/home';
 
   const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState<string | null>(null);
@@ -57,17 +59,26 @@ export function SignInForm() {
 
       if (result?.error) {
         // Check for common error types
-        if (result.error === 'Configuration' || result.error === 'OAuthAccountNotLinked') {
-          setError('Magic link is not available. Please use Google or Microsoft sign-in.');
+        if (
+          result.error === 'Configuration' ||
+          result.error === 'OAuthAccountNotLinked'
+        ) {
+          setError(
+            'Magic link is not available. Please use Google or Microsoft sign-in.',
+          );
         } else if (result.url && result.url.includes('/auth/sign-in')) {
           // NextAuth redirected back to sign-in, meaning the provider wasn't found
-          setError('Magic link is not available in development mode. Please use Google or Microsoft sign-in.');
+          setError(
+            'Magic link is not available in development mode. Please use Google or Microsoft sign-in.',
+          );
         } else {
           setError('Failed to send magic link. Please try again.');
         }
       } else if (result?.url && !result.url.includes('/auth/verify')) {
         // If we got a URL that's not the verify page, something went wrong
-        setError('Magic link is not available. Please use Google or Microsoft sign-in.');
+        setError(
+          'Magic link is not available. Please use Google or Microsoft sign-in.',
+        );
       } else {
         setEmailSent(true);
       }
@@ -81,14 +92,22 @@ export function SignInForm() {
   if (emailSent) {
     return (
       <div className="flex flex-col items-center space-y-4 text-center">
-        <div className="rounded-full bg-green-100 dark:bg-green-900 p-3">
+        <div className="rounded-full bg-green-100 p-3 dark:bg-green-900">
           <Mail className="h-6 w-6 text-green-600 dark:text-green-400" />
         </div>
         <h3 className="font-semibold">
           <Trans i18nKey={'auth:sendLinkSuccess'} />
         </h3>
-        <p className="text-sm text-muted-foreground">
-          <Trans i18nKey={'auth:sendLinkSuccessDescription'} />
+        <p className="text-muted-foreground text-sm">
+          {returnTo ? (
+            <>
+              Open the email sent to{' '}
+              <strong className="break-all">{email}</strong> and click the
+              sign-in button to return here. Check spam if it hasn’t arrived.
+            </>
+          ) : (
+            <Trans i18nKey={'auth:sendLinkSuccessDescription'} />
+          )}
         </p>
         <Button
           variant="outline"
@@ -140,7 +159,10 @@ export function SignInForm() {
               />
             </svg>
           )}
-          <Trans i18nKey={'auth:signInWithProvider'} values={{ provider: 'Google' }} />
+          <Trans
+            i18nKey={'auth:signInWithProvider'}
+            values={{ provider: 'Google' }}
+          />
         </Button>
 
         <Button
@@ -159,32 +181,40 @@ export function SignInForm() {
               <path fill="#ffb900" d="M13 13h10v10H13z" />
             </svg>
           )}
-          <Trans i18nKey={'auth:signInWithProvider'} values={{ provider: 'Microsoft' }} />
+          <Trans
+            i18nKey={'auth:signInWithProvider'}
+            values={{ provider: 'Microsoft' }}
+          />
         </Button>
       </div>
 
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <span className="w-full border-t" />
+      {emailAvailable !== false && (
+        <div className="relative">
+          <div className="absolute inset-0 flex items-center">
+            <span className="w-full border-t" />
+          </div>
+          <div className="relative flex justify-center text-xs uppercase">
+            <span className="bg-background text-muted-foreground px-2">or</span>
+          </div>
         </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-2 text-muted-foreground">oder</span>
-        </div>
-      </div>
+      )}
 
       {/* Magic Link */}
       {emailAvailable === false ? (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950 p-4">
-          <div className="flex gap-3">
-            <Info className="h-5 w-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-blue-800 dark:text-blue-200">
-              <p className="font-medium">Magic link not available</p>
-              <p className="mt-1 text-blue-700 dark:text-blue-300">
-                Email sign-in requires the production environment. Please use Google or Microsoft to sign in during development.
-              </p>
+        returnTo ? null : (
+          <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950">
+            <div className="flex gap-3">
+              <Info className="mt-0.5 h-5 w-5 flex-shrink-0 text-blue-600 dark:text-blue-400" />
+              <div className="text-sm text-blue-800 dark:text-blue-200">
+                <p className="font-medium">Magic link not available</p>
+                <p className="mt-1 text-blue-700 dark:text-blue-300">
+                  Email sign-in requires the production environment. Please use
+                  Google or Microsoft to sign in during development.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
+        )
       ) : (
         <form onSubmit={handleMagicLinkSignIn} className="space-y-4">
           <div className="space-y-2">
@@ -194,7 +224,8 @@ export function SignInForm() {
             <Input
               id="email"
               type="email"
-              placeholder="ihre@email.de"
+              autoComplete="email"
+              placeholder="you@company.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required

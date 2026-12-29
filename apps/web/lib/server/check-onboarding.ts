@@ -2,6 +2,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { redirect } from 'next/navigation';
 
 import { auth } from '~/lib/auth/auth';
+import { welcomePath } from '~/lib/services/join';
 
 /**
  * Check if the current user has completed onboarding.
@@ -23,9 +24,10 @@ export async function requireOnboardingComplete() {
   // Check if user has an organization membership
   const membership = await db
     .prepare(
-      `SELECT om.id, om.organization_id, om.role, o.name as org_name
+      `SELECT om.id, om.organization_id, om.role, o.name as org_name, w.member IS NOT NULL pending
        FROM organization_members om
        JOIN organizations o ON o.id = om.organization_id
+       LEFT JOIN member_welcome w ON w.member=om.id
        WHERE om.user_id = ? AND om.status = 'active'
        LIMIT 1`
     )
@@ -42,6 +44,8 @@ export async function requireOnboardingComplete() {
     // User has no organization or invite, redirect to onboarding
     redirect('/onboarding');
   }
+
+  if (membership.pending) redirect(welcomePath(String(membership.organization_id)));
 
   return {
     userId: session.user.id,

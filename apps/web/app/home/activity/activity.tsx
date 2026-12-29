@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { PageBody, PageHeader } from '@kit/ui/page';
 
 import { DesktopDownloads } from '~/components/desktop-downloads';
+import { OrganizationLink } from '~/components/organization-link';
 import { type Digest, summary } from '~/lib/services/digest-model';
 import type { Project, ProjectSettings } from '~/lib/services/projects';
 import { apiFetch } from '~/lib/utils/csrf';
@@ -237,6 +238,7 @@ function Workspace({ me }: { me: Org }) {
         ) : (
           <Guide name={me.name} welcome={false} />
         ))}
+      {admin && <OrganizationLink org={org} name={me.name} />}
       {admin && !!me.enabled && info.data && (
         <Enroll
           org={org}

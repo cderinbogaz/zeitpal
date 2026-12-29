@@ -1,10 +1,14 @@
 import { PageBody, PageHeader } from '@kit/ui/page';
 import { Trans } from '@kit/ui/trans';
 
+import { OrganizationLink } from '~/components/organization-link';
+import { requireOnboardingComplete } from '~/lib/server/check-onboarding';
+
 import { MembersManagement } from './_components/members-management';
 
-
-export default function AdminMembersPage() {
+export default async function AdminMembersPage() {
+  const { role, organizationId, organizationName } =
+    await requireOnboardingComplete();
   return (
     <>
       <PageHeader
@@ -13,6 +17,11 @@ export default function AdminMembersPage() {
       />
 
       <PageBody>
+        {role === 'admin' && (
+          <div className="mb-5">
+            <OrganizationLink org={organizationId} name={organizationName} />
+          </div>
+        )}
         <MembersManagement />
       </PageBody>
     </>

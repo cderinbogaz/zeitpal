@@ -126,6 +126,14 @@ try {
   });
   for (const url of ['/home', '/home/activity']) {
     await employee.goto(base + url);
+    if (url === '/home') {
+      await employee.waitForLoadState('networkidle');
+      if (new URL(employee.url()).pathname === '/welcome/pilot') {
+        await employee.getByText('Your desktop is connected').waitFor();
+        await employee.getByText('Open my dashboard').click();
+        await employee.waitForURL(base + '/home');
+      }
+    }
     await employee
       .getByText(
         'Only organization admins can see the apps used and time per app.',

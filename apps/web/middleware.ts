@@ -153,7 +153,15 @@ function handleLocaleRouting(
 
 export async function middleware(request: NextRequest) {
   if (request.nextUrl.pathname === '/') request.cookies.set(LOCALE_COOKIE, DEFAULT_LOCALE);
-  const response = NextResponse.next({ request: { headers: request.headers } });
+  const requestHeaders = new Headers(request.headers);
+  const privateLink = /^\/(join|invite)\//.test(request.nextUrl.pathname);
+  requestHeaders.set('x-zeitpal-invitation', privateLink ? '1' : '0');
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  if (privateLink) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
 
   // set a unique request ID for each request
   // this helps us log and trace requests
