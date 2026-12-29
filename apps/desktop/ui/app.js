@@ -16,9 +16,9 @@ async function update(action=''){
  el('primary').onclick=()=>update(next)
  el('stop').hidden=!active
  el('disconnect').hidden=!s.ready||active||s.pending>0||s.busy
- el('message').textContent=s.message||(s.pending?'Syncing saved time…':s.busy?'Connecting…':s.ready?'Connected · saves every minute':'Use your ZeitPal account in the browser.')
+ el('message').textContent=s.message||(s.pending?'Syncing saved time…':s.busy?'Connecting…':s.ready?s.state==='stopped'?'Session synced':'Connected · syncs every 10 seconds':'Use your ZeitPal account in the browser.')
  }catch{el('message').textContent='Could not reach the desktop service.'}
 }
-for(const id of ['web','stop','disconnect'])el(id).onclick=()=>update(id)
+for(const id of ['web','stop','disconnect','hide'])el(id).onclick=()=>update(id)
 update()
 setInterval(()=>update(),1000)

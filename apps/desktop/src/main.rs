@@ -2,6 +2,7 @@
 mod login;
 mod platform;
 mod storage;
+mod tray;
 use platform::Observation;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -96,7 +97,7 @@ impl Data {
             }
             self.last = t;
         }
-        if !next.is_empty() || self.last.saturating_sub(self.boundary) >= 60000 {
+        if !next.is_empty() || self.last.saturating_sub(self.boundary) >= 10000 {
             if !next.is_empty() {
                 self.state = next.into()
             }
@@ -125,7 +126,7 @@ impl App {
         }
     }
     fn stop(&mut self) {
-        self.d.sample(now(), "stopped", || Observation::Unknown);
+        self.d.sample(now(), "stopped", platform::observe);
         self.persist()
     }
 }
@@ -152,7 +153,7 @@ fn control(action: String, handle: tauri::AppHandle, app: tauri::State<Shared>) 
             }
             "pause" if a.d.state == "running" => {
                 a.d.restart = false;
-                a.d.sample(now(), "paused", || Observation::Unknown);
+                a.d.sample(now(), "paused", platform::observe);
                 a.persist()
             }
             "resume"
@@ -168,6 +169,13 @@ fn control(action: String, handle: tauri::AppHandle, app: tauri::State<Shared>) 
             "disconnect" if ready && stopped && a.d.queue.is_empty() => {
                 a.task = "revoke".into();
                 a.attempt = 0
+            }
+            "hide" => {
+                drop(a);
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+                return json!({});
             }
             "web" => {
                 let _ = open::that(format!("{SITE}/home/activity"));
@@ -329,18 +337,7 @@ fn main() {
                 failed: false,
             }));
             let handle = app.handle().clone();
-            let tray = tauri::tray::TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("ZeitPal · stopped")
-                .on_tray_icon_event(|tray, event| {
-                    if !matches!(event, tauri::tray::TrayIconEvent::Click { .. }) {
-                        return;
-                    }
-                    if let Some(w) = tray.app_handle().get_webview_window("main") {
-                        let _ = w.show();
-                    }
-                })
-                .build(app)?;
+            let mut tray = tray::Tray::new(app)?;
             std::thread::spawn(move || {
                 let client = reqwest::blocking::Client::builder()
                     .timeout(Duration::from_secs(10))
@@ -355,7 +352,7 @@ fn main() {
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let shared = handle.state::<Shared>();
-                let label = {
+                let status = {
                     let mut a = shared.lock().unwrap();
                     if !a.failed
                         && now().abs_diff(a.d.last) >= 5000
@@ -364,15 +361,9 @@ fn main() {
                         a.d.sample(now(), "", platform::observe);
                         a.persist();
                     }
-                    if !a.failed && a.d.state == "running" {
-                        "● Recording"
-                    } else {
-                        "Stopped or paused"
-                    }
+                    tray::Status::from_app(&a)
                 };
-                let _ = tray.set_tooltip(Some(format!("ZeitPal · {label}")));
-                #[cfg(target_os = "macos")]
-                let _ = tray.set_title(Some(if label.starts_with('●') { "●" } else { "" }));
+                tray.update(status);
             });
             Ok(())
         })
@@ -380,6 +371,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Unable to launch ZeitPal")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                tray::show(app);
+            }
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let state = app.state::<Shared>();
                 let mut a = state.lock().unwrap();
@@ -409,6 +404,21 @@ mod tests {
         assert_eq!(d.queue.len(), 4);
         assert_eq!(d.queue[0]["parts"][0]["ms"], 10000);
         assert_eq!(d.queue[2]["parts"][0]["kind"], "gap");
+    }
+    #[test]
+    fn ten_second_upload_and_final_flush() {
+        let mut d = Data {
+            state: "running".into(),
+            ..Data::default()
+        };
+        d.sample(5000, "", || Observation::App("Design".into()));
+        assert!(d.queue.is_empty());
+        d.sample(10000, "", || Observation::App("Design".into()));
+        assert_eq!(d.queue[0]["state"], "running");
+        d.sample(10700, "stopped", || Observation::App("Browser".into()));
+        assert_eq!(d.queue[1]["parts"][0]["ms"], 700);
+        assert_eq!(d.queue[1]["state"], "stopped");
+        assert_eq!(d.elapsed, 10700);
     }
     #[test]
     fn native_smoke() {
