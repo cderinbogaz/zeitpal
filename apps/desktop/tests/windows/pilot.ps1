@@ -1,8 +1,8 @@
 # Only run on a disposable Windows test VM with an interactive desktop.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$release = 'https://github.com/cderinbogaz/zeitpal/releases/download/desktop-v0.3.0'
-$expected = '629D96B5E2B6C347B244AD8533155BA97ECE3F3E8FC9D2747FFB0C1497B5A16B'
+$release = 'https://github.com/cderinbogaz/zeitpal/releases/download/desktop-v0.4.0'
+$expected = '4BEF21DA0A140D472C46F0D2B962C9A8E45A5903D2086A8D85FDC1E2384C9BB2'
 $work = Join-Path $env:TEMP ("ZeitPal-pilot-" + [guid]::NewGuid())
 $installer = Join-Path $work 'setup.exe'
 $install = Join-Path $work 'app'
