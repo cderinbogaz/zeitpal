@@ -11,7 +11,7 @@
 
 ## Results
 
-Tests used disposable accounts, local Cloudflare D1 databases, Chrome and the macOS desktop test build. All cases in the table passed.
+Tests used disposable accounts, local Cloudflare D1 databases, Chrome, the macOS desktop test build and a clean Windows runner. All cases in the table passed.
 
 | Area | Evidence |
 | --- | --- |
@@ -19,6 +19,7 @@ Tests used disposable accounts, local Cloudflare D1 databases, Chrome and the ma
 | Invitation | Created, copied, paused and resumed one link. Checked mismatched accounts, personal invites, an interrupted guide, a lost return URL and recovery by pasting the link. A shared link alone assigned a regular member. |
 | Sign-in | Ran the real email callback on a local HTTPS Worker with Mailgun delivery intercepted. Opening the generated URL in a separate browser context and forcing a same-browser return through the dashboard both led to the organization confirmation. |
 | Desktop assignment | Checked the installation links, failed delivery, wrong account, browser handoff, device credentials, revocation and assignment removal. Tested phone and desktop widths in English, German and Spanish on the landing page. |
+| Installers | Both public downloads matched the published v0.4.0 checksums. The [Windows test](https://github.com/cderinbogaz/zeitpal/actions/runs/52701452824) installed the app, started browser sign-in, verified the callback listener, relaunched it and uninstalled it. |
 | Recording | Checked the Mac foreground sampler, menu bar state, pause, lock, resume, 10-second batching, final stop upload, drawing changes and filename extraction from a simulated window. |
 | Metrics | An admin saw 2 seconds in AutoCAD and 4 seconds in Revit, with 3 paused seconds excluded from the 6-second tracked total. The expanded daily report updated without a reload. Separate tests covered duplicate uploads, sequence gaps, local midnight, daylight saving, project grouping and reassignment. |
 | Permissions | Members, employees, managers and HR received time totals without apps or projects. Individual and team report requests were denied. Tests covered other organizations, inactive accounts and an admin demoted while the dashboard was open. |
@@ -28,7 +29,7 @@ Tests used disposable accounts, local Cloudflare D1 databases, Chrome and the ma
 
 Admin rights are checked in the requested organization for each report request. A visible tab normally refreshes permissions every ten seconds. An already displayed page can show its previous contents until it refreshes. Revocation cannot recall a report already delivered to an authorized recipient.
 
-No production employee was enrolled or sent test mail. The OAuth handoff was simulated. Live Google and Microsoft sign-in, inbox delivery, actual CAD installations and a Windows installation remain separate acceptance checks. The desktop tests used local samples and synthetic uploads. They did not collect a real employee's workday.
+No production employee was enrolled or sent test mail. The OAuth handoff was simulated. Live Google and Microsoft sign-in, inbox delivery, actual CAD installations, Windows interactive prompts and a signed-in Windows recording remain separate acceptance checks. The desktop tests used local samples and synthetic uploads. They did not collect a real employee's workday.
 
 ## Repeat the checks
 
