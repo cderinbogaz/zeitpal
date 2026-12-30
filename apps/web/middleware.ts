@@ -34,13 +34,6 @@ async function getUser(request: NextRequest) {
     }
     secret = secret ?? process.env.AUTH_SECRET;
 
-    // Debug: Log context availability (remove after debugging)
-    console.log('[Middleware Debug]', {
-      hasSecret: !!secret,
-      secretLength: secret?.length,
-      cookies: request.cookies.getAll().map(c => c.name),
-    });
-
     // Auth.js v5 uses 'authjs.session-token' cookie name by default
     // In production with HTTPS, it uses '__Secure-authjs.session-token'
     const isSecure = request.nextUrl.protocol === 'https:';
@@ -51,8 +44,6 @@ async function getUser(request: NextRequest) {
       secret,
       cookieName,
     });
-
-    console.log('[Middleware Debug] Token:', !!token, 'cookieName:', cookieName);
 
     return token;
   } catch (error) {

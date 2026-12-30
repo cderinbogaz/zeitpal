@@ -36,6 +36,7 @@ export function usePreferences(
 ) {
   return useQuery({
     queryKey: ['activity', org, 'email', member, role],
+    gcTime: 0,
     queryFn: () => request<Prefs>(org, 'emailPreferences'),
     enabled,
   });

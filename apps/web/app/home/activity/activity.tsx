@@ -59,18 +59,21 @@ async function query<T>(action: string, params = {}) {
   if (!result.data) throw new Error(result.error || 'Unavailable');
   return result.data;
 }
-export default function Activity() {
+export default function Activity({ userId }: { userId: string }) {
   const { t } = useTranslation('common');
   const [id, set] = useState(useSearchParams().get('org') || '');
   const { data, error } = useQuery({
-    queryKey: ['activity', 'organizations'],
+    queryKey: ['activity', 'organizations', userId],
+    retry: false,
+    gcTime: 0,
     staleTime: 0,
     refetchInterval: pollMs,
     queryFn: () => query<{ orgs: Org[] }>('organizations'),
   });
-  const org =
-    data?.orgs.find((o) => o.org === id) ||
-    (data?.orgs.length === 1 ? data.orgs[0] : undefined);
+  const org = error
+    ? undefined
+    : data?.orgs.find((o) => o.org === id) ||
+      (data?.orgs.length === 1 ? data.orgs[0] : undefined);
   return (
     <>
       <PageHeader title={t('routes.activity')} />
@@ -78,7 +81,7 @@ export default function Activity() {
         <div className="mx-auto w-full max-w-4xl space-y-5 pb-12 text-sm">
           {error?.message}
           {!data && !error && '…'}
-          {data && (
+          {!error && data && (
             <select
               aria-label="Organization"
               className={input}
@@ -93,7 +96,12 @@ export default function Activity() {
               ))}
             </select>
           )}
-          {org && <Workspace key={org.org} me={org} />}
+          {org && (
+            <Workspace
+              key={JSON.stringify([org.org, org.id, org.role, org.enabled])}
+              me={org}
+            />
+          )}
         </div>
       </PageBody>
     </>
@@ -111,7 +119,9 @@ function Workspace({ me }: { me: Org }) {
   );
 
   const info = useQuery({
-    queryKey: ['activity', org],
+    queryKey: ['activity', org, 'info', me.id, me.role],
+    retry: false,
+    gcTime: 0,
     refetchInterval: me.enabled ? pollMs : false,
     staleTime: 0,
     queryFn: () =>
@@ -137,6 +147,7 @@ function Workspace({ me }: { me: Org }) {
       me.role,
       revisions,
       info.data?.projects?.revision,
+      me.timezone,
     ],
     placeholderData: (previous, query) =>
       query?.queryKey[1] === org &&
@@ -145,7 +156,9 @@ function Workspace({ me }: { me: Org }) {
       query.queryKey[4] === me.role
         ? previous
         : undefined,
-    gcTime: 30000,
+    gcTime: 0,
+    retry: false,
+    staleTime: 0,
     enabled: !!(date && me.enabled && admin),
     queryFn: () =>
       query<{ totals: Record<string, Bucket>; projects: Project[] }>('team', {
@@ -167,13 +180,17 @@ function Workspace({ me }: { me: Org }) {
     },
   });
   const save = update.mutate;
+  // React Query retains the last successful result after a failed refresh.
+  // Drop the privileged view as soon as membership or report refresh fails.
+  if (info.error) return <p role="alert">{info.error.message}</p>;
+  const details = admin && !report.error ? report.data : undefined;
   const people = info.data?.people || [];
   const hasSessions = people.some((p) => p.revision);
   return (
     <>
       {admin && welcome && <Guide name={me.name} welcome={welcome} />}
       {!!me.enabled && !!me.allowed && (
-        <LatestSession org={org} member={me.id} />
+        <LatestSession org={org} member={me.id} admin={admin} />
       )}
       {(!welcome || hasSessions) && !!me.enabled && admin && (
         <section className={card}>
@@ -201,15 +218,15 @@ function Workspace({ me }: { me: Org }) {
           </p>
           {report.isPending
             ? 'Loading…'
-            : report.data &&
+            : details &&
               people
-                .filter((p) => p.allowed || report.data?.totals[p.id])
+                .filter((p) => p.allowed || details?.totals[p.id])
                 .map((p) => (
                   <Breakdown
                     key={p.id}
                     person={p}
                     config={prefs.data?.config}
-                    bucket={report.data.totals[p.id]}
+                    bucket={details.totals[p.id]}
                   />
                 ))}
         </section>
@@ -217,7 +234,7 @@ function Workspace({ me }: { me: Org }) {
       {admin && !!me.enabled && info.data?.projects && (
         <ProjectPanel
           settings={info.data.projects}
-          projects={report.data?.projects}
+          projects={details?.projects}
           people={people}
           busy={update.isPending}
           error={update.error?.message}
@@ -316,7 +333,7 @@ function Workspace({ me }: { me: Org }) {
         )}
       </section>
       {prefs.error && <p role="alert">{prefs.error.message}</p>}
-      {!!me.enabled && prefs.data && (
+      {!!me.enabled && !prefs.error && prefs.data && (
         <EmailSettings
           key={me.role + me.id}
           prefs={prefs.data}
@@ -326,7 +343,7 @@ function Workspace({ me }: { me: Org }) {
           allowed={!!me.allowed}
           apps={[
             ...new Set(
-              Object.values(report.data?.totals || {}).flatMap((b) =>
+              Object.values(details?.totals || {}).flatMap((b) =>
                 Object.keys(b)
                   .filter((k) => k.startsWith('app:'))
                   .map((k) => k.slice(4)),
@@ -337,7 +354,6 @@ function Workspace({ me }: { me: Org }) {
       )}
       <p role="status">
         {update.error?.message ||
-          info.error?.message ||
           report.error?.message ||
           (update.isSuccess ? 'Saved' : '')}
       </p>

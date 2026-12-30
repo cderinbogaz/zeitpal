@@ -300,6 +300,54 @@ async function tests() {
   assert.equal(last.bucket['app:AutoCAD'], 3000);
   assert.equal(last.bucket['app:Blender'], 1000);
   assert(JSON.stringify(last).includes('Courtyard'));
+  // Same signed-in account, same recorded session, four non-admin roles.
+  // A previously returned admin revision must not keep the old report alive.
+  for (const role of ['member', 'employee', 'manager', 'hr']) {
+    sql
+      .prepare("UPDATE organization_members SET role=? WHERE id='a'")
+      .run(role);
+    const redacted = (await web('latest', { known: last.revision })) as {
+      session: { tracked: number };
+    };
+    assert.equal(redacted.session.tracked, 4000);
+    assert(!('bucket' in redacted.session));
+    assert(!('projects' in redacted.session));
+    const views = [
+      redacted,
+      await web('info'),
+      await web('emailPreferences'),
+      await web('organizations'),
+    ];
+    assert.doesNotMatch(
+      JSON.stringify(views),
+      /AutoCAD|Blender|Courtyard|ZP42|\.dwg|\.blend/i,
+    );
+    for (const action of [
+      'team',
+      'report',
+      'saveProjects',
+      'settings',
+      'allow',
+    ]) {
+      await assert.rejects(
+        web(action, {
+          date: '2026-01-01',
+          enabled: true,
+          rules: [],
+          timezone: 'UTC',
+        }),
+        { status: 403 },
+      );
+    }
+    await assert.rejects(web('team', { org: 'b', date: '2026-01-01' }), {
+      status: 403,
+    });
+  }
+  sql.exec("UPDATE organization_members SET role='admin' WHERE id='a'");
+  assert.equal((await latest()).bucket['app:AutoCAD'], 3000);
+  console.log(
+    'PASS member, employee, manager and HR totals only, admin restoration and tenant isolation',
+  );
   await web('saveProjects', {
     enabled: false,
     rules: [{ match: '42', name: 'Renamed' }],

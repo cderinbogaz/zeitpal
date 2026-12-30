@@ -7,6 +7,7 @@ import { Problem, service } from './activity';
 import { enrollment } from './enrollment';
 
 export async function activityRequest(request: Request, action?: string) {
+  const privateResponse = { headers: { 'Cache-Control': 'private, no-store' } };
   try {
     const api = service(getCloudflareContext().env.DB);
     const text = await request.text();
@@ -23,7 +24,7 @@ export async function activityRequest(request: Request, action?: string) {
             '',
           request.headers.get('cf-connecting-ip') ?? 'local',
         ),
-        { headers: { 'Cache-Control': 'no-store' } },
+        privateResponse,
       );
     }
     const session = await auth();
@@ -31,8 +32,9 @@ export async function activityRequest(request: Request, action?: string) {
     if (body?.action === 'assign' || body?.action === 'cancelInvite')
       return Response.json(
         await enrollment(getCloudflareContext().env, session.user.id, body),
+        privateResponse,
       );
-    return Response.json(await api.web(session.user.id, body));
+    return Response.json(await api.web(session.user.id, body), privateResponse);
   } catch (e) {
     if (e instanceof Problem)
       return Response.json({ error: e.message }, { status: e.status });

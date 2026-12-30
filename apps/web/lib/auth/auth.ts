@@ -1,6 +1,6 @@
-import NextAuth from 'next-auth';
 import { D1Adapter } from '@auth/d1-adapter';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import NextAuth from 'next-auth';
 
 import { getAuthConfig } from './auth.config';
 
@@ -25,28 +25,11 @@ async function getAuth() {
   try {
     const ctx = getCloudflareContext();
     cfEnv = ctx?.env as CloudflareEnv | undefined;
-
-    // Debug logging - remove after fixing
-    console.log('[Auth Debug] getCloudflareContext result:', {
-      hasCtx: !!ctx,
-      hasEnv: !!cfEnv,
-      envKeys: cfEnv ? Object.keys(cfEnv) : [],
-      hasGoogleId: !!cfEnv?.AUTH_GOOGLE_ID,
-      hasGoogleSecret: !!cfEnv?.AUTH_GOOGLE_SECRET,
-    });
-  } catch (e) {
-    // Not in edge runtime - fall back to process.env
-    console.log('[Auth Debug] getCloudflareContext failed:', e);
+  } catch {
+    // No Cloudflare binding outside the Worker.
   }
 
   const env = (cfEnv ?? process.env) as AuthEnv;
-
-  // Debug: what env are we using?
-  console.log('[Auth Debug] Using env:', {
-    isCfEnv: !!cfEnv,
-    hasGoogleId: !!env.AUTH_GOOGLE_ID,
-    hasGoogleSecret: !!env.AUTH_GOOGLE_SECRET,
-  });
   const authConfig = getAuthConfig(env);
   const secret =
     env.AUTH_SECRET ??
@@ -66,47 +49,10 @@ async function getAuth() {
         return provider.type !== 'email';
       });
 
-  // Wrap adapter with debug logging for verification tokens
-  const baseAdapter = db ? D1Adapter(db) : undefined;
-  const debugAdapter = baseAdapter
-    ? {
-        ...baseAdapter,
-        async useVerificationToken(params: { identifier: string; token: string }) {
-          console.log('[Auth Debug] useVerificationToken called:', {
-            identifier: params.identifier,
-            tokenLength: params.token?.length,
-            tokenPrefix: params.token?.substring(0, 10),
-          });
-          try {
-            const result = await baseAdapter.useVerificationToken?.(params);
-            console.log('[Auth Debug] useVerificationToken result:', {
-              found: !!result,
-              expires: result?.expires,
-            });
-            return result ?? null;
-          } catch (error) {
-            console.error('[Auth Debug] useVerificationToken error:', error);
-            throw error;
-          }
-        },
-        async createVerificationToken(data: { identifier: string; token: string; expires: Date }) {
-          console.log('[Auth Debug] createVerificationToken:', {
-            identifier: data.identifier,
-            tokenLength: data.token?.length,
-            tokenPrefix: data.token?.substring(0, 10),
-            expires: data.expires,
-          });
-          const result = await baseAdapter.createVerificationToken?.(data);
-          console.log('[Auth Debug] createVerificationToken result:', result);
-          return result;
-        },
-      }
-    : undefined;
-
   return NextAuth({
     ...authConfig,
     providers,
-    ...(debugAdapter ? { adapter: debugAdapter } : {}),
+    ...(db ? { adapter: D1Adapter(db) } : {}),
     secret,
   });
 }
@@ -119,7 +65,7 @@ export async function auth() {
 
 export async function signIn(
   provider?: string,
-  options?: { redirectTo?: string; redirect?: boolean }
+  options?: { redirectTo?: string; redirect?: boolean },
 ) {
   const { signIn } = await getAuth();
   return signIn(provider, options);

@@ -62,14 +62,17 @@ export function AppTimes({ bucket }: { bucket: Bucket }) {
 export function LatestSession({
   org,
   member,
+  admin,
   home = false,
 }: {
   org: string;
   member: string;
+  admin: boolean;
   home?: boolean;
 }) {
   const { data, error, dataUpdatedAt } = useQuery({
-    queryKey: ['activity', org, 'latest', member],
+    queryKey: ['activity', org, 'latest', member, admin],
+    gcTime: 0,
     staleTime: 0,
     refetchInterval: pollMs,
     queryFn: async ({ client, queryKey }): Promise<Session | null> => {
@@ -89,7 +92,7 @@ export function LatestSession({
       if ('unchanged' in res.data) return current ?? null;
       return res.data.session;
     },
-    retry: 1,
+    retry: false,
   });
   const href = '/home/activity?org=' + encodeURIComponent(org);
   if (error)
@@ -101,12 +104,13 @@ export function LatestSession({
         href={href}
       >
         {data === null
-          ? 'Connect your desktop to see app time here'
+          ? 'Connect your desktop to see tracked time here'
           : 'Loading app activity…'}{' '}
         →
       </a>
     ) : null;
-  const { started, confirmed, state, timezone: timeZone, bucket } = data;
+  const { started, confirmed, state, timezone: timeZone } = data;
+  const bucket = admin ? data.bucket : undefined;
   const time = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     hour: '2-digit',

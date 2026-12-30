@@ -62,7 +62,12 @@ export default async function HomePage({
           {prefs?.workspace === 'both' &&
             (prefs.mode === 'both' || !!prefs.assigned) &&
             (prefs.assigned ? (
-              <LatestSession org={organizationId} member={prefs.id} home />
+              <LatestSession
+                org={organizationId}
+                member={prefs.id}
+                admin={role === 'admin'}
+                home
+              />
             ) : (
               <a
                 className="hover:bg-muted rounded-xl border p-4 font-medium"
@@ -70,7 +75,7 @@ export default async function HomePage({
                   '/home/activity?org=' + encodeURIComponent(organizationId)
                 }
               >
-                Download ZeitPal, connect your computer or see app reports →
+                Download ZeitPal or connect your computer →
               </a>
             ))}
           {/* Leave Balance Cards */}
