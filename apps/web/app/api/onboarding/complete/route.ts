@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
 import {defaults} from '~/lib/services/digest-model';
+import { joinCookie } from '~/lib/invitation-path';
+import { pendingInvitation } from '~/lib/server/pending-invitation';
 import { auth } from '~/lib/auth/auth';
 import { badRequest, created, unauthorized } from '~/lib/api/responses';
 import { sendMemberInvitationEmail } from '~/lib/emails';
@@ -57,6 +59,9 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+    if (body?.intent !== 'create') {
+      return badRequest('Reopen your dashboard to join a team or choose to create a new workspace.');
+    }
     const parsed = onboardingCompleteSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -70,6 +75,9 @@ export async function POST(request: NextRequest) {
     const db = env.DB;
     const existing=await db.prepare("SELECT id FROM organization_members WHERE user_id=? AND status='active' LIMIT 1").bind(userId).first();
     if(existing)return badRequest('Your workspace already exists. Open the dashboard.');
+    if (await pendingInvitation(db, session.user.email, request.cookies.get(joinCookie)?.value)) {
+      return badRequest('You have a pending invitation. Open your dashboard to review it before creating a workspace.');
+    }
     const userTableInfo = await db.prepare('PRAGMA table_info(users)').all<TableInfoRow>();
     const accountTableInfo = await db.prepare('PRAGMA table_info(accounts)').all<TableInfoRow>();
     const sessionTableInfo = await db.prepare('PRAGMA table_info(sessions)').all<TableInfoRow>();

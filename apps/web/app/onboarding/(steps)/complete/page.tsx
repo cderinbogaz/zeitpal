@@ -53,6 +53,7 @@ export default function CompletePage() {
           'x-csrf-token': getCsrfToken(),
         },
         body: JSON.stringify({
+          intent: 'create',
           // Profile
           displayName: data.displayName,
           timezone: data.timezone,

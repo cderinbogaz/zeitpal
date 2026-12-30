@@ -5,6 +5,7 @@ import { CsrfError, createCsrfProtect } from '@edge-csrf/nextjs';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { getToken } from 'next-auth/jwt';
 
+import { joinCookie, joinPath } from '~/lib/invitation-path';
 import appConfig from '~/config/app.config';
 import pathsConfig from '~/config/paths.config';
 import { DEFAULT_LOCALE, isValidLocale } from '~/lib/i18n/locales.config';
@@ -158,6 +159,16 @@ export async function middleware(request: NextRequest) {
   requestHeaders.set('x-zeitpal-invitation', privateLink ? '1' : '0');
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   if (privateLink) {
+    const token = joinPath.exec(request.nextUrl.pathname)?.[1];
+    if (token && request.method === 'GET' &&
+        request.headers.get('accept')?.includes('text/html') &&
+        !request.headers.has('next-router-prefetch') &&
+        request.headers.get('purpose') !== 'prefetch') {
+      response.cookies.set(joinCookie, token, {
+        path: '/', httpOnly: true, sameSite: 'lax',
+        secure: request.nextUrl.protocol === 'https:', maxAge: 3600,
+      });
+    }
     response.headers.set('Referrer-Policy', 'no-referrer');
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');

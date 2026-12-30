@@ -28,7 +28,7 @@ import { sendMemberInvitationEmail } from '~/lib/emails';
 function createMockRequest(body: unknown): NextRequest {
   return new NextRequest('http://localhost:3000/api/onboarding/complete', {
     method: 'POST',
-    body: JSON.stringify(body),
+    body: JSON.stringify({ intent: 'create', ...(body as object) }),
     headers: {
       'Content-Type': 'application/json',
     },
@@ -187,6 +187,14 @@ describe('POST /api/onboarding/complete', () => {
       } as Awaited<ReturnType<typeof auth>>);
     });
 
+    it('rejects an old owner form without explicit creation intent', async () => {
+      const response = await POST(createMockRequest({
+        intent: undefined, organizationName: 'Test Org', organizationSlug: 'test-org', country: 'DE',
+      }));
+      expect(response.status).toBe(400);
+      expect(mockDb.batch).not.toHaveBeenCalled();
+    });
+
     it('should create organization successfully with minimal data', async () => {
       const request = createMockRequest({
         organizationName: 'Test Org',
@@ -254,7 +262,10 @@ describe('POST /api/onboarding/complete', () => {
     });
 
     it('should complete onboarding when user exists with the same email', async () => {
-      mockDb.mockStatement.first.mockResolvedValue({ id: 'existing-user' });
+      mockDb.mockStatement.first
+        .mockResolvedValueOnce(null) // no existing membership
+        .mockResolvedValueOnce(null) // no pending invitation
+        .mockResolvedValueOnce({ id: 'existing-user' });
 
       const request = createMockRequest({
         organizationName: 'Test Org',

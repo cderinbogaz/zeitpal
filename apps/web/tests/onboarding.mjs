@@ -53,6 +53,9 @@ try {
       );
       const click = (name) =>
         page.getByRole('button', { name }).first().click();
+      await page.getByRole('heading', { name: 'Join your team' }).waitFor();
+      await page.waitForLoadState('networkidle');
+      await click('Create a new workspace');
       await page
         .getByRole('heading', { name: 'What would you like to track?' })
         .waitFor();

@@ -14,6 +14,12 @@ Use **Pause new joins** to stop additional people from joining through the link.
 4. Holiday tracking explains the calendar and leave requests. Work time tracking shows assigned members the installers and timer controls. Other members see how to request access. Choose both to see both guides. When you finish, work-only users start in App activity and everyone else starts on the dashboard. An interrupted guide resumes on the next visit.
 5. To update your choice later, open **Settings → Tracking preferences → Change what I track**.
 
+## Returning after sign-in
+
+If sign-in opens the dashboard or the onboarding page, ZeitPal checks for the shared link opened in this browser during the last hour. It also checks for personal invitations sent to the signed-in email. The shared link is rechecked on the server. **Dismiss this invitation** clears the browser reminder and keeps the organization link active. Joining still requires confirmation.
+
+If you used a different browser or no longer see the organization, reopen the original link while signed in, or paste it into **Join your team** and select **Review invitation**. Only choose **Create a new workspace** if you intend to own a separate organization.
+
 ## Deployment and tests
 
 Apply D1 migrations 0010 and 0011 before publishing the Worker. Existing members can choose their preference in Settings. Do not put a live join URL in documentation or example data.

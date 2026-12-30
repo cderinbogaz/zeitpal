@@ -1,7 +1,11 @@
-import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+
 import { auth } from '~/lib/auth/auth';
+import { joinCookie } from '~/lib/invitation-path';
+import { pendingInvitation } from '~/lib/server/pending-invitation';
 import { welcomePath } from '~/lib/services/join';
 
 /**
@@ -29,23 +33,25 @@ export async function requireOnboardingComplete() {
        JOIN organizations o ON o.id = om.organization_id
        LEFT JOIN member_welcome w ON w.member=om.id
        WHERE om.user_id = ? AND om.status = 'active'
-       LIMIT 1`
+       LIMIT 1`,
     )
     .bind(session.user.id)
     .first();
 
   if (!membership) {
-    const inviteToken = await findPendingInviteToken(db, session.user.email);
-
-    if (inviteToken) {
-      redirect(`/invite/${inviteToken}`);
-    }
+    const path = await pendingInvitation(
+      db,
+      session.user.email,
+      (await cookies()).get(joinCookie)?.value,
+    );
+    if (path) redirect(path);
 
     // User has no organization or invite, redirect to onboarding
     redirect('/onboarding');
   }
 
-  if (membership.pending) redirect(welcomePath(String(membership.organization_id)));
+  if (membership.pending)
+    redirect(welcomePath(String(membership.organization_id)));
 
   return {
     userId: session.user.id,
@@ -78,7 +84,7 @@ export async function requireOnboardingIncomplete() {
     .prepare(
       `SELECT id FROM organization_members
        WHERE user_id = ? AND status = 'active'
-       LIMIT 1`
+       LIMIT 1`,
     )
     .bind(session.user.id)
     .first();
@@ -88,11 +94,12 @@ export async function requireOnboardingIncomplete() {
     redirect('/home');
   }
 
-  const inviteToken = await findPendingInviteToken(db, session.user.email);
-
-  if (inviteToken) {
-    redirect(`/invite/${inviteToken}`);
-  }
+  const path = await pendingInvitation(
+    db,
+    session.user.email,
+    (await cookies()).get(joinCookie)?.value,
+  );
+  if (path) redirect(path);
 
   return {
     userId: session.user.id,
@@ -130,7 +137,7 @@ export async function getUserOrganization() {
        FROM organization_members om
        JOIN organizations o ON o.id = om.organization_id
        WHERE om.user_id = ? AND om.status = 'active'
-       LIMIT 1`
+       LIMIT 1`,
     )
     .bind(session.user.id)
     .first();
@@ -143,38 +150,15 @@ export async function getUserOrganization() {
     memberId: result.member_id as string,
     role: result.role as string,
     customVacationDays: result.custom_vacation_days as number | null,
-      organization: {
-        id: result.organization_id as string,
-        name: result.organization_name as string,
-        slug: result.slug as string,
-        country: result.country as string,
-        region: result.region as string | null,
-        defaultVacationDays: result.default_vacation_days as number,
-        carryoverEnabled: Boolean(result.carryover_enabled),
-        carryoverMaxDays: result.carryover_max_days as number,
+    organization: {
+      id: result.organization_id as string,
+      name: result.organization_name as string,
+      slug: result.slug as string,
+      country: result.country as string,
+      region: result.region as string | null,
+      defaultVacationDays: result.default_vacation_days as number,
+      carryoverEnabled: Boolean(result.carryover_enabled),
+      carryoverMaxDays: result.carryover_max_days as number,
     },
   };
-}
-
-async function findPendingInviteToken(
-  db: CloudflareEnv['DB'],
-  email: string | null | undefined
-) {
-  if (!email) {
-    return null;
-  }
-
-  const result = await db
-    .prepare(
-      `SELECT token FROM organization_invites
-       WHERE lower(email) = lower(?)
-         AND accepted_at IS NULL
-         AND expires_at > ?
-       ORDER BY created_at DESC
-       LIMIT 1`
-    )
-    .bind(email, new Date().toISOString())
-    .first<{ token: string }>();
-
-  return result?.token ?? null;
 }

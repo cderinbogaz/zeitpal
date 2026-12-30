@@ -2,18 +2,20 @@
 
 import { useEffect, useState } from 'react';
 
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Users } from 'lucide-react';
 
 import { Button } from '@kit/ui/button';
 
 import { TrackingOptions } from '~/components/tracking-options';
+import { pastedInvitation } from '~/lib/invitation-path';
 import { COUNTRIES, type CountryCode, REGIONS_BY_COUNTRY } from '~/lib/types';
 import { apiFetch } from '~/lib/utils/csrf';
 
 const field =
   'mt-1.5 block w-full rounded-lg border bg-background p-3 text-base font-normal';
 export function Setup({ name, email }: { name: string; email: string }) {
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
+  const [link, setLink] = useState('');
   const [choice, setChoice] = useState({ activity: false, leave: false });
   const [company, setCompany] = useState('');
   const [zone, setZone] = useState('UTC');
@@ -52,6 +54,7 @@ export function Setup({ name, email }: { name: string; email: string }) {
       const result = await apiFetch('/api/onboarding/complete', {
         method: 'POST',
         body: JSON.stringify({
+          intent: 'create',
           organizationName: company.trim(),
           organizationSlug: slug,
           timezone: zone,
@@ -74,6 +77,84 @@ export function Setup({ name, email }: { name: string; email: string }) {
       );
       setBusy(false);
     }
+  }
+  if (step === 0) {
+    return (
+      <main className="bg-muted/40 min-h-screen px-4 py-10 sm:py-16">
+        <div className="mx-auto max-w-xl">
+          <strong className="text-xl tracking-tight">ZeitPal</strong>
+          <div className="bg-background mt-6 space-y-6 rounded-2xl border p-6 shadow-sm sm:p-9">
+            <div className="space-y-2">
+              <Users className="mb-4 size-7 text-teal-600" aria-hidden />
+              <h1 className="text-2xl font-semibold">Join your team</h1>
+              <p className="text-muted-foreground text-sm break-words">
+                Signed in as {email}
+              </p>
+            </div>
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const path = pastedInvitation(link, window.location.origin);
+                if (path) window.location.assign(path);
+                else
+                  setError(
+                    'Paste the full ZeitPal link your admin shared. It should contain /join/ or /invite/.',
+                  );
+              }}
+            >
+              <p>
+                Open the invitation your admin sent you, or paste it here to
+                confirm your organization.
+              </p>
+              <label className="block font-medium">
+                Organization invite link
+                <input
+                  className={field}
+                  inputMode="url"
+                  autoComplete="off"
+                  placeholder="https://zeitpal.com/join/…"
+                  value={link}
+                  onChange={(e) => {
+                    setLink(e.target.value);
+                    setError('');
+                  }}
+                />
+              </label>
+              {error && (
+                <p role="alert" className="text-destructive text-sm">
+                  {error}
+                </p>
+              )}
+              <Button
+                type="submit"
+                size="lg"
+                className="w-full"
+                disabled={!link.trim()}
+              >
+                Review invitation <ArrowRight className="ml-2 size-4" />
+              </Button>
+            </form>
+            <div className="space-y-3 border-t pt-5">
+              <p className="text-muted-foreground text-sm">
+                Setting up ZeitPal for a new organization? You’ll become its
+                owner.
+              </p>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  setError('');
+                  setStep(1);
+                }}
+              >
+                Create a new workspace
+              </Button>
+            </div>
+          </div>
+        </div>
+      </main>
+    );
   }
   return (
     <main className="bg-muted/40 min-h-screen px-4 py-10 sm:py-16">
@@ -110,10 +191,13 @@ export function Setup({ name, email }: { name: string; email: string }) {
               >
                 Continue <ArrowRight className="ml-2 size-4" />
               </Button>
-              <p className="text-muted-foreground text-sm">
-                Joining an existing team? Open your invitation link instead of
-                creating a workspace.
-              </p>
+              <Button
+                className="w-full"
+                variant="ghost"
+                onClick={() => setStep(0)}
+              >
+                Join an existing team
+              </Button>
             </div>
           ) : (
             <form

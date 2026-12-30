@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { z } from 'zod';
 
+import { joinCookie } from '~/lib/invitation-path';
+import { pendingInvitation } from '~/lib/server/pending-invitation';
 import { auth } from '~/lib/auth/auth';
 import {
   badRequest,
@@ -130,6 +132,9 @@ export async function POST(request: NextRequest) {
     return badRequest('You are already a member of an organization');
   }
 
+  if (await pendingInvitation(db, session.user.email, request.cookies.get(joinCookie)?.value)) {
+    return badRequest('You have a pending invitation. Open your dashboard to review it before creating a workspace.');
+  }
   // Check if slug is unique
   const existingOrg = await db
     .prepare('SELECT id FROM organizations WHERE slug = ?')

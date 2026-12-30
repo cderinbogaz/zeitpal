@@ -17,11 +17,17 @@ export function JoinActions({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function act(join: boolean) {
+  async function act(action: 'join' | 'switch' | 'dismiss') {
     setBusy(true);
     setError('');
     try {
-      if (!join) {
+      if (action === 'dismiss') {
+        const result = await apiFetch('/api/join/dismiss', { method: 'POST' });
+        if (result.error) throw new Error(result.error);
+        window.location.replace('/home');
+        return;
+      }
+      if (action === 'switch') {
         await signOut({ redirectTo: path });
         return;
       }
@@ -53,7 +59,7 @@ export function JoinActions({
           className="w-full"
           disabled={busy}
           size="lg"
-          onClick={() => act(true)}
+          onClick={() => act('join')}
         >
           Join organization
         </Button>
@@ -62,10 +68,20 @@ export function JoinActions({
         className="w-full"
         variant={canJoin ? 'outline' : 'default'}
         disabled={busy}
-        onClick={() => act(false)}
+        onClick={() => act('switch')}
       >
         Use a different account
       </Button>
+      {path.startsWith('/join/') && (
+        <Button
+          className="w-full"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => act('dismiss')}
+        >
+          Dismiss this invitation
+        </Button>
+      )}
     </div>
   );
 }

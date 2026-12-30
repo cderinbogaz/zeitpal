@@ -2,6 +2,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare';
 
 import { badRequest, success, unauthorized } from '~/lib/api/responses';
 import { auth } from '~/lib/auth/auth';
+import { joinCookie } from '~/lib/invitation-path';
 import { type Kind, acceptInvitation } from '~/lib/services/join';
 
 export async function accept(kind: Kind, params: Promise<{ token: string }>) {
@@ -14,5 +15,8 @@ export async function accept(kind: Kind, params: Promise<{ token: string }>) {
     (await params).token,
     { id: session.user.id, email: session.user.email },
   );
-  return result.error ? badRequest(result.error) : success(result);
+  if (result.error) return badRequest(result.error);
+  const response = success(result);
+  response.cookies.delete(joinCookie);
+  return response;
 }

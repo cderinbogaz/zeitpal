@@ -123,16 +123,53 @@ try {
       'callbackUrl',
     );
     await session(guest, 'fresh');
-    await route.fulfill({ status: 200, json: { url } });
+    // Reproduce an authentication handoff that drops the invitation.
+    await route.fulfill({ status: 200, json: { url: base + '/home' } });
   });
   await guest.getByRole('button', { name: /Google/ }).click();
   await guest.getByText('fresh@example.invalid').waitFor();
   assert.equal(callback, new URL(url).pathname);
+  assert.equal(guest.url(), url);
+  for (const route of ['/onboarding/welcome', '/onboarding/create']) {
+    await guest.goto(base + route);
+    await guest.getByText('Join organization', { exact: true }).waitFor();
+    assert.equal(guest.url(), url);
+  }
+  const ownerRequest = {
+    intent: 'create',
+    organizationName: 'Accidental owner',
+    organizationSlug: 'accidental-owner',
+    country: 'GB',
+  };
+  const blocked = await guest.request.post(base + '/api/onboarding/complete', {
+    data: ownerRequest,
+  });
+  assert.equal(blocked.status(), 400);
+  assert.match((await blocked.json()).error, /pending invitation/);
+  await guest.waitForLoadState('networkidle');
+  await guest.getByText('Dismiss this invitation').click();
+  await guest.getByRole('heading', { name: 'Join your team' }).waitFor();
+  await guest.waitForLoadState('networkidle');
+  await check(guest, 'fallback');
+  const entry = guest.getByLabel('Organization invite link');
+  await entry.fill('https://example.invalid/join/test');
+  await guest.getByText('Review invitation').click();
+  await guest.getByText(/Paste the full ZeitPal link/).waitFor();
+  await entry.fill(url);
+  await guest.getByText('Review invitation').click();
+  await guest.getByText('Join organization', { exact: true }).waitFor();
+  await guest.waitForLoadState('networkidle');
+  console.log(
+    'PASS dropped callback, owner page and API guards, dismissal and safe invite recovery',
+  );
   await check(guest, 'confirm');
   await guest.getByText('Join organization', { exact: true }).click();
   await guest
     .getByRole('heading', { name: 'What would you like to track?' })
     .waitFor();
+  assert(
+    !(await guest.context().cookies()).some((c) => c.name === 'zeitpal-join'),
+  );
   const pick = async (page, mode) => {
     await page
       .getByRole('heading', { name: 'What would you like to track?' })
